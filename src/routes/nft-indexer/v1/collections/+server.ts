@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
+import { integer, invalidParamResponse } from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -51,13 +52,13 @@ export const GET: RequestHandler = async ({ url, request }) => {
   try {
     // Get query parameters
     const contractId = url.searchParams.get('contractId');
-    const verified = url.searchParams.get('verified');
+    const verified = integer('verified', url.searchParams.get('verified'));
     const blacklisted = url.searchParams.get('blacklisted');
     const creator = url.searchParams.get('creator');
     const mintMinRound = url.searchParams.get('mint-min-round');
     const mintMaxRound = url.searchParams.get('mint-max-round');
     const includes = url.searchParams.get('includes');
-    const limit = url.searchParams.get('limit');
+    const limit = integer('limit', url.searchParams.get('limit'));
     const nextToken = url.searchParams.get('next-token');
     const name = url.searchParams.get('name');
 
@@ -65,13 +66,13 @@ export const GET: RequestHandler = async ({ url, request }) => {
     const queryParams: Record<string, any> = {};
     
     if (contractId) queryParams.contractId = contractId;
-    if (verified) queryParams.verified = parseInt(verified);
+    if (verified !== undefined) queryParams.verified = verified;
     if (blacklisted) queryParams.blacklisted = blacklisted === 'true';
     if (creator) queryParams.creator = creator;
     if (mintMinRound) queryParams['mint-min-round'] = mintMinRound;
     if (mintMaxRound) queryParams['mint-max-round'] = mintMaxRound;
     if (includes) queryParams.includes = includes;
-    if (limit) queryParams.limit = parseInt(limit);
+    if (limit !== undefined) queryParams.limit = limit;
     if (nextToken) queryParams['next-token'] = nextToken;
     if (name) queryParams.name = name;
 
@@ -90,6 +91,8 @@ export const GET: RequestHandler = async ({ url, request }) => {
     return json(data, { headers: corsHeaders });
     
   } catch (error) {
+    const invalidParam = invalidParamResponse(error, corsHeaders);
+    if (invalidParam) return invalidParam;
     console.error('Error fetching ARC72 collections:', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;

@@ -115,7 +115,7 @@ const arc200Transfers = {
       {
         name: 'limit',
         type: 'number',
-        description: 'Maximum number of results to return',
+        description: 'Maximum number of results to return (max 1000)',
         default: '100'
       },
       {
@@ -128,6 +128,12 @@ const arc200Transfers = {
         name: 'includes',
         type: 'string',
         description: 'Additional data to include',
+        required: false
+      },
+      {
+        name: 'next-token',
+        type: 'string',
+        description: 'Token for pagination',
         required: false
       }
     ],
@@ -145,7 +151,7 @@ const arc200Transfers = {
     "amount": "100000000"
   }
 ],
-"next-token": 2818368
+"next-token": "3"
 }`
     }
 };

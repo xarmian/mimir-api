@@ -1,0 +1,48 @@
+import { json } from '@sveltejs/kit';
+
+// A request parameter that failed validation; its message is safe to return to the caller.
+export class InvalidParamError extends Error {}
+
+// These helpers return undefined for a value that is not supplied or blank. They refuse a
+// malformed value because NaN and Infinity are sent as null, which the database treats as not
+// supplied.
+
+// Digits only as a string, or a JSON number; no sign, fraction or exponent.
+export function wholeNumber(name: string, value: unknown): number | undefined {
+	if (value === undefined || value === null) return undefined;
+	if (typeof value === 'string' && value.trim() === '') return undefined;
+	const number =
+		typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value.trim()))
+			? Number(value)
+			: NaN;
+	if (!Number.isSafeInteger(number) || number < 0) {
+		throw new InvalidParamError(`${name} must be a whole number`);
+	}
+	return number;
+}
+
+// Lenient like parseInt, which truncates a fraction: only a value with no usable number is refused.
+export function integer(name: string, value: string | null): number | undefined {
+	return parsed(name, value, (text) => parseInt(text, 10));
+}
+
+// Lenient like parseFloat: only a value with no usable number is refused.
+export function decimal(name: string, value: string | null): number | undefined {
+	return parsed(name, value, parseFloat);
+}
+
+function parsed(
+	name: string,
+	value: string | null,
+	parse: (text: string) => number
+): number | undefined {
+	if (value === null || value.trim() === '') return undefined;
+	const number = parse(value);
+	if (!Number.isFinite(number)) throw new InvalidParamError(`${name} must be a number`);
+	return number;
+}
+
+export function invalidParamResponse(error: unknown, headers?: HeadersInit): Response | undefined {
+	if (!(error instanceof InvalidParamError)) return;
+	return json({ error: error.message }, { status: 400, headers });
+}

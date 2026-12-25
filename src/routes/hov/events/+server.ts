@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
+import { InvalidParamError } from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -41,7 +42,7 @@ function normalizeParams(raw: Record<string, any>): EventQueryParams {
   const toInt = (v: any) => {
     if (v === undefined || v === null || v === '') return undefined;
     const n = parseInt(String(v), 10);
-    if (Number.isNaN(n)) throw new Error('Invalid number');
+    if (Number.isNaN(n)) throw new InvalidParamError('Invalid number');
     return n;
   };
   const toBool = (v: any) => {
@@ -50,12 +51,12 @@ function normalizeParams(raw: Record<string, any>): EventQueryParams {
     const s = String(v).toLowerCase();
     if (s === 'true' || s === '1') return true;
     if (s === 'false' || s === '0') return false;
-    throw new Error('Invalid boolean');
+    throw new InvalidParamError('Invalid boolean');
   };
   const toIso = (v: any) => {
     if (v === undefined || v === null || v === '') return undefined;
     const s = String(v);
-    if (isNaN(Date.parse(s))) throw new Error('Invalid timestamp');
+    if (isNaN(Date.parse(s))) throw new InvalidParamError('Invalid timestamp');
     return s;
   };
 
@@ -159,7 +160,13 @@ async function resolveEnvoiNames(addresses: string[], signal: AbortSignal): Prom
 
 export const POST: RequestHandler = async ({ request }: { request: Request }) => {
   try {
-    const body = await request.json();
+    let body;
+    try {
+      body = await request.json();
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      return json({ error: 'Invalid JSON payload.' }, { status: 400, headers: corsHeaders });
+    }
     const params = normalizeParams(body ?? {});
     const { data, count } = await queryEvents(params, request.signal);
 
@@ -181,13 +188,14 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
       };
     });
     return json({ data: mapped, count, params }, { headers: corsHeaders });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error querying hov_events (POST):', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;
-    const msg = typeof error?.message === 'string' ? error.message : 'Internal server error';
-    const status = msg.includes('Invalid') ? 400 : 500;
-    return json({ error: msg }, { status, headers: corsHeaders });
+    if (error instanceof InvalidParamError) {
+      return json({ error: error.message }, { status: 400, headers: corsHeaders });
+    }
+    return json({ error: 'Internal server error' }, { status: 500, headers: corsHeaders });
   }
 };
 
@@ -216,13 +224,14 @@ export const GET: RequestHandler = async ({ url, request }) => {
       };
     });
     return json({ data: mapped, count, params }, { headers: corsHeaders });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error querying hov_events (GET):', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;
-    const msg = typeof error?.message === 'string' ? error.message : 'Internal server error';
-    const status = msg.includes('Invalid') ? 400 : 500;
-    return json({ error: msg }, { status, headers: corsHeaders });
+    if (error instanceof InvalidParamError) {
+      return json({ error: error.message }, { status: 400, headers: corsHeaders });
+    }
+    return json({ error: 'Internal server error' }, { status: 500, headers: corsHeaders });
   }
 };
 

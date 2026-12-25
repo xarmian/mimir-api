@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
+import { integer, invalidParamResponse } from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -64,7 +65,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
     const approved = url.searchParams.get('approved');
     const round = url.searchParams.get('round');
     const isBurned = url.searchParams.get('isBurned');
-    const limit = url.searchParams.get('limit');
+    const limit = integer('limit', url.searchParams.get('limit'));
     const nextToken = url.searchParams.get('next-token');
     const metadataSearch = url.searchParams.get('metadataSearch');
     const metadataText = url.searchParams.get('metadataText');
@@ -81,20 +82,28 @@ export const GET: RequestHandler = async ({ url, request }) => {
     if (approved) queryParams.approved = approved;
     if (round) queryParams.round = round;
     if (isBurned) queryParams.isBurned = isBurned;
-    if (limit) queryParams.limit = parseInt(limit);
+    if (limit !== undefined) queryParams.limit = limit;
     if (nextToken) queryParams['next-token'] = nextToken;
     if (metadataText) queryParams.metadataText = metadataText;
     
     // Handle structured metadata search
     if (metadataSearch) {
+      let parsedMetadata: unknown;
       try {
-        // Check if it's a JSON string that can be parsed
-        const parsedMetadata = JSON.parse(metadataSearch);
-        queryParams.metadataSearch = parsedMetadata;
-      } catch (e) {
-        console.error('Invalid JSON in metadataSearch:', e);
-        // If not valid JSON, ignore it
+        parsedMetadata = JSON.parse(metadataSearch);
+      } catch {
+        // Not valid JSON: refused below, like the other unsupported types
       }
+      // An object matches by key; a string searches all metadata
+      const isObject =
+        typeof parsedMetadata === 'object' && parsedMetadata !== null && !Array.isArray(parsedMetadata);
+      if (!isObject && typeof parsedMetadata !== 'string') {
+        return json(
+          { error: 'metadataSearch must be a JSON object or string' },
+          { status: 400, headers: corsHeaders }
+        );
+      }
+      queryParams.metadataSearch = parsedMetadata;
     }
     
     // Collect multiple key-value pairs from URL parameters
@@ -130,6 +139,8 @@ export const GET: RequestHandler = async ({ url, request }) => {
     return json(data, { headers: corsHeaders });
     
   } catch (error) {
+    const invalidParam = invalidParamResponse(error, corsHeaders);
+    if (invalidParam) return invalidParam;
     console.error('Error fetching ARC72 tokens:', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;

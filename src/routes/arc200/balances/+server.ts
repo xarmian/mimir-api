@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
+import { integer, invalidParamResponse, wholeNumber } from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -46,6 +47,9 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
     // and POST forwards the body verbatim, so no per-field mapping is needed.
     const requestParams = await request.json();
 
+    // Refuses an invalid contractId; the body is still forwarded as it is.
+    wholeNumber('contractId', requestParams.contractId);
+
     if (!hasRequiredIdentifier(requestParams)) {
       return json(
         { error: 'One of accountId, accountIds, or contractId is required' },
@@ -68,6 +72,8 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
     return json(data, { headers: corsHeaders });
 
   } catch (error) {
+    const invalidParam = invalidParamResponse(error, corsHeaders);
+    if (invalidParam) return invalidParam;
     console.error('Error fetching ARC200 balances:', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;
@@ -82,25 +88,25 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
 export const GET: RequestHandler = async ({ url, request }) => {
   try {
     // Get query parameters
-    const contractId = url.searchParams.get('contractId');
+    const contractId = wholeNumber('contractId', url.searchParams.get('contractId'));
     const accountId = url.searchParams.get('accountId');
     // TASK-281/282: comma-separated list of accounts, e.g. ?accountIds=ADDR1,ADDR2.
     // Passed through as a string; the RPC parses the CSV.
     const accountIds = url.searchParams.get('accountIds');
     const symbol = url.searchParams.get('symbol');
-    const verified = url.searchParams.get('verified');
-    const limit = url.searchParams.get('limit');
+    const verified = integer('verified', url.searchParams.get('verified'));
+    const limit = integer('limit', url.searchParams.get('limit'));
     const nextToken = url.searchParams.get('next-token');
 
     // Create parameters object for RPC call
     const queryParams: Record<string, unknown> = {};
 
-    if (contractId) queryParams.contractId = parseInt(contractId);
+    if (contractId !== undefined) queryParams.contractId = contractId;
     if (accountId) queryParams.accountId = accountId;
     if (accountIds) queryParams.accountIds = accountIds;
     if (symbol) queryParams.symbol = symbol;
-    if (verified !== null) queryParams.verified = parseInt(verified);
-    if (limit) queryParams.limit = parseInt(limit);
+    if (verified !== undefined) queryParams.verified = verified;
+    if (limit !== undefined) queryParams.limit = limit;
     if (nextToken) queryParams['next-token'] = nextToken;
 
     if (!hasRequiredIdentifier(queryParams)) {
@@ -125,6 +131,8 @@ export const GET: RequestHandler = async ({ url, request }) => {
     return json(data, { headers: corsHeaders });
     
   } catch (error) {
+    const invalidParam = invalidParamResponse(error, corsHeaders);
+    if (invalidParam) return invalidParam;
     console.error('Error fetching ARC200 balances:', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;
