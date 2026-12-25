@@ -1298,6 +1298,7 @@ func main() {
     border-radius: 4px;
     color: var(--text-primary);
     width: 100%;
+    box-sizing: border-box;
   }
 
   .endpoint-select {
