@@ -16,6 +16,9 @@ const corsHeaders = {
 // across the 5 highest-activity contracts, 87,526 rows).
 const BALANCES_RPC = 'get_arc200_balances';
 
+const nonEmpty = (v: unknown) =>
+  v !== undefined && v !== null && !(typeof v === 'string' && v.trim() === '');
+
 // get_arc200_balances is wider than the old get_arc200_account_state: it accepts
 // symbol/verified ALONE, whereas the old RPC required address or contractId. A
 // symbol/verified-only query runs a ~220ms scan of ~93k rows to compute
@@ -26,9 +29,13 @@ const BALANCES_RPC = 'get_arc200_balances';
 // rejected -- which already failed (as a 500) under the old RPC, so no legitimate
 // consumer is affected.
 function hasRequiredIdentifier(p: Record<string, unknown>): boolean {
-  const nonEmpty = (v: unknown) =>
-    v !== undefined && v !== null && !(typeof v === 'string' && v.trim() === '');
   return nonEmpty(p.accountId) || nonEmpty(p.accountIds) || nonEmpty(p.contractId);
+}
+
+// Digits only as a string, or a JSON number; no sign, fraction or exponent.
+function isWholeNumber(v: unknown): boolean {
+  if (typeof v === 'string') return /^\d+$/.test(v.trim()) && Number.isSafeInteger(Number(v));
+  return Number.isSafeInteger(v) && (v as number) >= 0;
 }
 
 // Handle OPTIONS request for CORS preflight
@@ -45,6 +52,13 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
     // or comma-separated string) in addition to the scalar accountId (TASK-281),
     // and POST forwards the body verbatim, so no per-field mapping is needed.
     const requestParams = await request.json();
+
+    if (nonEmpty(requestParams.contractId) && !isWholeNumber(requestParams.contractId)) {
+      return json(
+        { error: 'contractId must be a whole number' },
+        { status: 400, headers: corsHeaders }
+      );
+    }
 
     if (!hasRequiredIdentifier(requestParams)) {
       return json(
@@ -92,10 +106,17 @@ export const GET: RequestHandler = async ({ url, request }) => {
     const limit = url.searchParams.get('limit');
     const nextToken = url.searchParams.get('next-token');
 
+    if (nonEmpty(contractId) && !isWholeNumber(contractId)) {
+      return json(
+        { error: 'contractId must be a whole number' },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+
     // Create parameters object for RPC call
     const queryParams: Record<string, unknown> = {};
 
-    if (contractId) queryParams.contractId = parseInt(contractId);
+    if (nonEmpty(contractId)) queryParams.contractId = Number(contractId);
     if (accountId) queryParams.accountId = accountId;
     if (accountIds) queryParams.accountIds = accountIds;
     if (symbol) queryParams.symbol = symbol;

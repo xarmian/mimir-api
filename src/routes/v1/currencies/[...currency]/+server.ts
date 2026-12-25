@@ -96,8 +96,8 @@ export const GET: RequestHandler = async (event) => {
     if (!currencyParam) {
       const allCurrencyObjects = Object.entries(allCurrencies).map(([id, name]) => {
         let symbol = id.toUpperCase();
-        if (symbols[id as keyof typeof symbols]) {
-          symbol = symbols[id as keyof typeof symbols];
+        if (symbols[symbol as keyof typeof symbols]) {
+          symbol = symbols[symbol as keyof typeof symbols];
         }
         return {
           currency_id: id.toUpperCase(),
@@ -139,7 +139,7 @@ export const GET: RequestHandler = async (event) => {
     const requestedCurrency = currencyParam.toUpperCase();
 
     // Check if the requested currency is supported
-    if (!(requestedCurrency.toLowerCase() in allCurrencies)) {
+    if (!Object.hasOwn(allCurrencies, requestedCurrency.toLowerCase())) {
       return json({ error: `Currency '${requestedCurrency}' is not supported.` }, { status: 400, headers: corsHeaders });
     }
     
@@ -172,21 +172,19 @@ export const GET: RequestHandler = async (event) => {
       console.error('Supabase RPC error (past token USD price):', pastTokenUsdPriceError);
       event.request.signal.throwIfAborted();
       if (upstreamErrorResponse(pastTokenUsdPriceError)) throw pastTokenUsdPriceError;
-      // Not throwing, as we can still proceed, but change will be 0 or 100%
+      // Not throwing, as we can still proceed, but the change will be null
     }
 
 
     let usdValueForRequestedCurrency = 1;
     let exchangePriceInRequestedCurrency = currentTokenUsdPrice; // Default to USD price
-    let last24HoursPriceChangePercentage = 0;
 
-    if (requestedCurrency === 'USD') {
-      if (pastTokenUsdPrice !== null && pastTokenUsdPrice !== 0) {
-        last24HoursPriceChangePercentage = ((currentTokenUsdPrice - pastTokenUsdPrice) / pastTokenUsdPrice);
-      } else if (currentTokenUsdPrice > 0) {
-        last24HoursPriceChangePercentage = 1; // 100% change if new and positive
-      }
-    } else {
+    // The change in USD terms, for every currency; null when there is no usable past price
+    const last24HoursPriceChangePercentage = Number.isFinite(pastTokenUsdPrice) && pastTokenUsdPrice > 0
+      ? (currentTokenUsdPrice - pastTokenUsdPrice) / pastTokenUsdPrice
+      : null;
+
+    if (requestedCurrency !== 'USD') {
       // Requested currency is NOT USD, fetch usd.json for all rates relative to USD
       const apiUsdData = await fetchCurrencyData('usd', event.request.signal);
       const ratesFromUsdBase = apiUsdData.usd; // This is an object like {"eur": 0.93, "jpy": 150, ...}
@@ -197,29 +195,13 @@ export const GET: RequestHandler = async (event) => {
          return json({ error: `Could not determine rate for ${requestedCurrency} from USD base. Ensure it is a valid currency code.` }, { status: 500, headers: corsHeaders });
       }
 
-      // usdValueForRequestedCurrency: How many USD 1 unit of the requested_currency is worth.
-      // e.g., if 1 USD = 0.93 EUR (rateOfTargetPerUsd for EUR is 0.93), then 1 EUR = 1/0.93 USD.
+      // usdValueForRequestedCurrency: How many units of the requested_currency 1 USD is worth.
+      // e.g., if 1 USD = 0.93 EUR (rateOfTargetPerUsd for EUR is 0.93), then it is 0.93.
       usdValueForRequestedCurrency = rateOfTargetPerUsd;
 
       // exchangePriceInRequestedCurrency: ARC200 token's price in the requested_currency.
       // e.g., token_price_in_usd * (EUR_per_USD) = token_price_in_EUR
       exchangePriceInRequestedCurrency = currentTokenUsdPrice * rateOfTargetPerUsd;
-
-      // Calculate 24-hour price change for the token against the requested currency
-      // This uses the token's USD price change and converts it using the *current* exchange rate for the target currency as a proxy.
-      const currentTokenPriceInTargetCurrency = exchangePriceInRequestedCurrency; // Already calculated
-
-      let pastTokenPriceInTargetCurrency_Approx = 0;
-      if (pastTokenUsdPrice !== null) {
-        // Convert past token USD price to target currency using *current* exchange rate as proxy
-        pastTokenPriceInTargetCurrency_Approx = pastTokenUsdPrice * rateOfTargetPerUsd;
-      }
-
-      if (pastTokenPriceInTargetCurrency_Approx !== 0) {
-        last24HoursPriceChangePercentage = (currentTokenPriceInTargetCurrency - pastTokenPriceInTargetCurrency_Approx) / pastTokenPriceInTargetCurrency_Approx;
-      } else if (currentTokenPriceInTargetCurrency > 0) {
-        last24HoursPriceChangePercentage = 1; // 100% change if new and positive, or if past price was zero/unavailable
-      }
     }
 
     const currencyName = allCurrencies[requestedCurrency.toLowerCase() as keyof typeof allCurrencies] || requestedCurrency;
@@ -235,7 +217,7 @@ export const GET: RequestHandler = async (event) => {
       currency_id: requestedCurrency,
       name: currencyName,
       symbol: currencySymbol,
-      usd_value: usdValueForRequestedCurrency, // How much 1 unit of this currency is worth in USD
+      usd_value: usdValueForRequestedCurrency, // How many units of this currency 1 USD is worth
       exchange_price: formatNumber(exchangePriceInRequestedCurrency), // ARC200 token price in this currency
       last_updated_at: formattedTimestamp, // Or API's date if available and preferred
       s: "cb", // Assuming 'cb' stands for 'currency beacon' or similar source
@@ -244,11 +226,11 @@ export const GET: RequestHandler = async (event) => {
 
     return json(responseData, { headers: corsHeaders });
     
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error fetching currency data:', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;
-    return json({ error: error.message || 'Internal server error' }, { 
+    return json({ error: 'Internal server error' }, { 
       status: 500,
       headers: corsHeaders
     });

@@ -87,14 +87,22 @@ export const GET: RequestHandler = async ({ url, request }) => {
     
     // Handle structured metadata search
     if (metadataSearch) {
+      let parsedMetadata: unknown;
       try {
-        // Check if it's a JSON string that can be parsed
-        const parsedMetadata = JSON.parse(metadataSearch);
-        queryParams.metadataSearch = parsedMetadata;
-      } catch (e) {
-        console.error('Invalid JSON in metadataSearch:', e);
-        // If not valid JSON, ignore it
+        parsedMetadata = JSON.parse(metadataSearch);
+      } catch {
+        // Not valid JSON: refused below, like the other unsupported types
       }
+      // An object matches by key; a string searches all metadata
+      const isObject =
+        typeof parsedMetadata === 'object' && parsedMetadata !== null && !Array.isArray(parsedMetadata);
+      if (!isObject && typeof parsedMetadata !== 'string') {
+        return json(
+          { error: 'metadataSearch must be a JSON object or string' },
+          { status: 400, headers: corsHeaders }
+        );
+      }
+      queryParams.metadataSearch = parsedMetadata;
     }
     
     // Collect multiple key-value pairs from URL parameters

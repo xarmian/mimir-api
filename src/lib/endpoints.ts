@@ -129,6 +129,12 @@ const arc200Transfers = {
         type: 'string',
         description: 'Additional data to include',
         required: false
+      },
+      {
+        name: 'next-token',
+        type: 'string',
+        description: 'Token for pagination',
+        required: false
       }
     ],
     example: {
@@ -145,7 +151,7 @@ const arc200Transfers = {
     "amount": "100000000"
   }
 ],
-"next-token": 2818368
+"next-token": "3"
 }`
     }
 };
