@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
+import { integer, invalidParamResponse } from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -51,14 +52,14 @@ export const GET: RequestHandler = async ({ url, request }) => {
   try {
     // Get query parameters
     const contractId = url.searchParams.get('contractId');
-    const limit = url.searchParams.get('limit');
+    const limit = integer('limit', url.searchParams.get('limit'));
     const nextToken = url.searchParams.get('next-token');
 
     // Create parameters object for RPC call
     const queryParams: Record<string, any> = {};
     
     if (contractId) queryParams.contractId = contractId;
-    if (limit) queryParams.limit = parseInt(limit);
+    if (limit !== undefined) queryParams.limit = limit;
     if (nextToken) queryParams['next-token'] = nextToken;
 
     // Call the RPC function with the params parameter
@@ -76,6 +77,8 @@ export const GET: RequestHandler = async ({ url, request }) => {
     return json(data, { headers: corsHeaders });
     
   } catch (error) {
+    const invalidParam = invalidParamResponse(error, corsHeaders);
+    if (invalidParam) return invalidParam;
     console.error('Error fetching ARC72 collectors:', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;

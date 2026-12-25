@@ -115,7 +115,7 @@ const arc200Transfers = {
       {
         name: 'limit',
         type: 'number',
-        description: 'Maximum number of results to return',
+        description: 'Maximum number of results to return (max 1000)',
         default: '100'
       },
       {

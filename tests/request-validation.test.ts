@@ -2,7 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent, RequestHandler } from '@sveltejs/kit';
 import * as balances from '../src/routes/arc200/balances/+server';
 import * as transfers from '../src/routes/arc200/transfers/+server';
+import * as arc200Tokens from '../src/routes/arc200/tokens/+server';
+import * as approvals from '../src/routes/arc200/approvals/+server';
+import * as assets from '../src/routes/account/assets/+server';
 import * as tokens from '../src/routes/nft-indexer/v1/tokens/+server';
+import * as nftTransfers from '../src/routes/nft-indexer/v1/transfers/+server';
+import * as collections from '../src/routes/nft-indexer/v1/collections/+server';
+import * as collectors from '../src/routes/nft-indexer/v1/analytics/collectors/+server';
+import * as listings from '../src/routes/nft-indexer/v1/mp/listings/+server';
+import * as sales from '../src/routes/nft-indexer/v1/mp/sales/+server';
+import * as deletes from '../src/routes/nft-indexer/v1/mp/deletes/+server';
 import * as events from '../src/routes/hov/events/+server';
 import * as currencies from '../src/routes/v1/currencies/[...currency]/+server';
 
@@ -60,6 +69,177 @@ async function expectRefused(response: Response, error: string) {
 	expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*');
 	expect(fetchMock).not.toHaveBeenCalled();
 }
+
+describe('numeric query parameters', () => {
+	// Every numeric query parameter that a GET handler converts, by the kind of number it takes.
+	const table: {
+		route: string;
+		GET: RequestHandler;
+		wholeNumber?: string[];
+		integer?: string[];
+		decimal?: string[];
+		identifiers?: Record<string, string>;
+	}[] = [
+		{
+			route: 'arc200/balances',
+			GET: balances.GET,
+			wholeNumber: ['contractId'],
+			integer: ['verified', 'limit'],
+			identifiers: { accountId: 'test-address' }
+		},
+		{
+			route: 'arc200/transfers',
+			GET: transfers.GET,
+			wholeNumber: ['contractId', 'next-token'],
+			integer: ['round', 'min_round', 'max_round', 'limit', 'offset']
+		},
+		{ route: 'arc200/tokens', GET: arc200Tokens.GET, integer: ['verified', 'limit'] },
+		{
+			route: 'arc200/approvals',
+			GET: approvals.GET,
+			wholeNumber: ['contractId'],
+			integer: ['limit']
+		},
+		{
+			route: 'account/assets',
+			GET: assets.GET,
+			wholeNumber: ['contractId'],
+			integer: ['verified', 'limit']
+		},
+		{ route: 'nft-indexer/v1/tokens', GET: tokens.GET, integer: ['limit'] },
+		{ route: 'nft-indexer/v1/transfers', GET: nftTransfers.GET, integer: ['limit'] },
+		{
+			route: 'nft-indexer/v1/collections',
+			GET: collections.GET,
+			integer: ['verified', 'limit']
+		},
+		{ route: 'nft-indexer/v1/analytics/collectors', GET: collectors.GET, integer: ['limit'] },
+		{
+			route: 'nft-indexer/v1/mp/listings',
+			GET: listings.GET,
+			wholeNumber: ['mpContractId'],
+			integer: ['min-round', 'max-round', 'min-time', 'max-time', 'limit'],
+			decimal: ['min-price', 'max-price']
+		},
+		{
+			route: 'nft-indexer/v1/mp/sales',
+			GET: sales.GET,
+			wholeNumber: ['mpContractId'],
+			integer: ['min-round', 'max-round', 'min-time', 'max-time', 'limit'],
+			decimal: ['min-price', 'max-price']
+		},
+		{
+			route: 'nft-indexer/v1/mp/deletes',
+			GET: deletes.GET,
+			wholeNumber: ['mpContractId'],
+			integer: ['min-round', 'max-round', 'min-time', 'max-time', 'limit']
+		}
+	];
+	const pairs = table.flatMap(({ route, GET, identifiers, ...kinds }) =>
+		(['wholeNumber', 'integer', 'decimal'] as const).flatMap((kind) =>
+			(kinds[kind] ?? []).map((name) => ({
+				route,
+				name,
+				message: `${name} must be a ${kind === 'wholeNumber' ? 'whole number' : 'number'}`,
+				call: (value?: string) =>
+					get(GET, { ...identifiers, ...(value === undefined ? {} : { [name]: value }) })
+			}))
+		)
+	);
+
+	function sentValue(name: string) {
+		const body = sentBody();
+		if ('params' in body) return body.params[name];
+		return body[name === 'next-token' ? 'p_offset' : 'p_' + name.toLowerCase()];
+	}
+
+	it.each(pairs)('$route refuses $name=x', async ({ call, message }) => {
+		await expectRefused(await call('x'), message);
+		expect(console.error).not.toHaveBeenCalled();
+	});
+
+	it.each(pairs)('$route treats a blank $name as not supplied', async ({ call }) => {
+		for (const value of [undefined, '', '  ']) expect((await call(value)).status).toBe(200);
+		expect(sentBody(1)).toEqual(sentBody(0));
+		expect(sentBody(2)).toEqual(sentBody(0));
+	});
+
+	it.each(pairs)('$route sends $name=0 as 0', async ({ call, name }) => {
+		expect((await call('0')).status).toBe(200);
+		expect(sentValue(name)).toBe(0);
+	});
+
+	it.each([
+		['mpContractId', '390001', 390001],
+		['min-round', '6273806', 6273806],
+		['min-round', '-5', -5],
+		['min-round', '12abc', 12],
+		['min-time', '1700000000.5', 1700000000],
+		['min-price', '1.5', 1.5],
+		['max-price', '1e3', 1000]
+	])('nft-indexer/v1/mp/sales sends %s=%s as %d', async (name, value, sent) => {
+		expect((await get(sales.GET, { [name]: value })).status).toBe(200);
+		expect(sentBody()).toEqual({ params: { [name]: sent } });
+	});
+
+	it.each(['12abc', '1.5', '-1', '9007199254740993'])(
+		'nft-indexer/v1/mp/sales refuses mpContractId=%s',
+		async (mpContractId) => {
+			await expectRefused(
+				await get(sales.GET, { mpContractId }),
+				'mpContractId must be a whole number'
+			);
+		}
+	);
+
+	// Infinity is sent as null too.
+	it.each([
+		['min-price', '1e999'],
+		['max-price', 'Infinity'],
+		['min-round', '9'.repeat(400)]
+	])('nft-indexer/v1/mp/sales refuses a %s that is too large', async (name, value) => {
+		await expectRefused(await get(sales.GET, { [name]: value }), `${name} must be a number`);
+	});
+
+	it('a contractId list is still sent as a string where lists are accepted', async () => {
+		await get(collections.GET, { contractId: '1,2' });
+		expect(sentBody()).toEqual({ params: { contractId: '1,2' } });
+	});
+});
+
+describe('number parsing in route files', () => {
+	// Parameters are parsed by $lib/server/params, which refuses malformed values.
+	const allowed: Record<string, string> = {
+		'hov/players': 'refuses a malformed appId itself',
+		'hov/leaderboard': 'refuses malformed numbers itself',
+		'hov/events': 'refuses malformed numbers itself, with its own messages',
+		'dex/pools': 'refuses a malformed poolId and uses the default for a malformed limit',
+		'v1/currencies/[...currency]': 'parses the exponent of a formatted number, not a parameter',
+		'arc200/transfers': 'parses the contractid of the returned rows, not a parameter'
+	};
+	const parseCall = /\bparse(?:Int|Float)\s*\([^)]*\)/g;
+	const sources = Object.entries(
+		import.meta.glob<string>('../src/routes/**/+server.ts', {
+			query: '?raw',
+			import: 'default',
+			eager: true
+		})
+	).map(([path, source]) => ({
+		route: path.replace('../src/routes/', '').replace('/+server.ts', ''),
+		calls: source.match(parseCall) ?? []
+	}));
+
+	it('only the allowed files call parseInt or parseFloat', () => {
+		expect(sources.length).toBeGreaterThan(Object.keys(allowed).length);
+		const callers = sources.filter(({ calls }) => calls.length > 0).map(({ route }) => route);
+		expect(callers.sort()).toEqual(Object.keys(allowed).sort());
+	});
+
+	it('arc200/transfers parses only the contractid of the returned rows', () => {
+		const { calls } = sources.find(({ route }) => route === 'arc200/transfers')!;
+		expect(calls).toEqual(['parseInt(transfer.contractid)']);
+	});
+});
 
 describe('/arc200/balances contractId', () => {
 	const invalid = 'contractId must be a whole number';
@@ -190,15 +370,23 @@ describe('/arc200/transfers paging', () => {
 			expect(body).not.toHaveProperty('next-token');
 		});
 
+		it.each(['1000', '5000'])('a limit of %s returns pages of 1000', async (limit) => {
+			returnRows(1000);
+			const body = await (await call({ limit })).json();
+			expect(body['next-token']).toBe('1000');
+			expect(sentBody()).toMatchObject({ p_limit: 1000, p_offset: 0 });
+		});
+
 		it.each(['x', '-1', '1.5', '3abc'])('refuses next-token %s', async (token) => {
 			await expectRefused(await call({ 'next-token': token }), invalid);
 		});
 	});
 
-	it('GET returns a usable next-token when offset is not a number', async () => {
-		returnRows(3);
-		const body = await (await get(transfers.GET, { limit: '3', offset: 'x' })).json();
-		expect(body['next-token']).toBe('3');
+	it('GET refuses a malformed offset when next-token is present', async () => {
+		await expectRefused(
+			await get(transfers.GET, { offset: 'x', 'next-token': '3' }),
+			'offset must be a number'
+		);
 	});
 
 	it('POST accepts JSON numbers', async () => {
@@ -206,6 +394,13 @@ describe('/arc200/transfers paging', () => {
 		const response = await post(transfers.POST, { limit: 3, offset: 9, 'next-token': 3 });
 		expect((await response.json())['next-token']).toBe('6');
 		expect(sentBody()).toMatchObject({ p_limit: 3, p_offset: 3 });
+	});
+
+	it('POST caps a limit sent as a JSON number', async () => {
+		returnRows(1000);
+		const response = await post(transfers.POST, { limit: 5000, offset: 1000 });
+		expect((await response.json())['next-token']).toBe('2000');
+		expect(sentBody()).toMatchObject({ p_limit: 1000, p_offset: 1000 });
 	});
 
 	it('POST uses the default limit and offset', async () => {

@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
+import { integer, invalidParamResponse } from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -64,7 +65,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
     const approved = url.searchParams.get('approved');
     const round = url.searchParams.get('round');
     const isBurned = url.searchParams.get('isBurned');
-    const limit = url.searchParams.get('limit');
+    const limit = integer('limit', url.searchParams.get('limit'));
     const nextToken = url.searchParams.get('next-token');
     const metadataSearch = url.searchParams.get('metadataSearch');
     const metadataText = url.searchParams.get('metadataText');
@@ -81,7 +82,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
     if (approved) queryParams.approved = approved;
     if (round) queryParams.round = round;
     if (isBurned) queryParams.isBurned = isBurned;
-    if (limit) queryParams.limit = parseInt(limit);
+    if (limit !== undefined) queryParams.limit = limit;
     if (nextToken) queryParams['next-token'] = nextToken;
     if (metadataText) queryParams.metadataText = metadataText;
     
@@ -138,6 +139,8 @@ export const GET: RequestHandler = async ({ url, request }) => {
     return json(data, { headers: corsHeaders });
     
   } catch (error) {
+    const invalidParam = invalidParamResponse(error, corsHeaders);
+    if (invalidParam) return invalidParam;
     console.error('Error fetching ARC72 tokens:', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;

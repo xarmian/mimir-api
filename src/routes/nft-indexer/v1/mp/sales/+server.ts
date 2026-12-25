@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
+import { decimal, integer, invalidParamResponse, wholeNumber } from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -50,44 +51,44 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
 export const GET: RequestHandler = async ({ url, request }) => {
   try {
     // Get query parameters
-    const mpContractId = url.searchParams.get('mpContractId');
+    const mpContractId = wholeNumber('mpContractId', url.searchParams.get('mpContractId'));
     const mpListingId = url.searchParams.get('mpListingId');
     const collectionId = url.searchParams.get('collectionId');
     const tokenId = url.searchParams.get('tokenId');
     const seller = url.searchParams.get('seller');
     const buyer = url.searchParams.get('buyer');
     const user = url.searchParams.get('user');
-    const minRound = url.searchParams.get('min-round');
-    const maxRound = url.searchParams.get('max-round');
-    const minPrice = url.searchParams.get('min-price');
-    const maxPrice = url.searchParams.get('max-price');
-    const minTime = url.searchParams.get('min-time');
-    const maxTime = url.searchParams.get('max-time');
+    const minRound = integer('min-round', url.searchParams.get('min-round'));
+    const maxRound = integer('max-round', url.searchParams.get('max-round'));
+    const minPrice = decimal('min-price', url.searchParams.get('min-price'));
+    const maxPrice = decimal('max-price', url.searchParams.get('max-price'));
+    const minTime = integer('min-time', url.searchParams.get('min-time'));
+    const maxTime = integer('max-time', url.searchParams.get('max-time'));
     const currency = url.searchParams.get('currency');
     const sort = url.searchParams.get('sort');
     const next = url.searchParams.get('next-token');
-    const limit = url.searchParams.get('limit');
+    const limit = integer('limit', url.searchParams.get('limit'));
 
     // Create parameters object for RPC call
     const queryParams: Record<string, any> = {};
     
-    if (mpContractId) queryParams.mpContractId = parseInt(mpContractId);
+    if (mpContractId !== undefined) queryParams.mpContractId = mpContractId;
     if (mpListingId) queryParams.mpListingId = mpListingId;
     if (collectionId) queryParams.collectionId = collectionId;
     if (tokenId) queryParams.tokenId = tokenId;
     if (seller) queryParams.seller = seller;
     if (buyer) queryParams.buyer = buyer;
     if (user) queryParams.user = user;
-    if (minRound) queryParams['min-round'] = parseInt(minRound);
-    if (maxRound) queryParams['max-round'] = parseInt(maxRound);
-    if (minPrice) queryParams['min-price'] = parseFloat(minPrice);
-    if (maxPrice) queryParams['max-price'] = parseFloat(maxPrice);
-    if (minTime) queryParams['min-time'] = parseInt(minTime);
-    if (maxTime) queryParams['max-time'] = parseInt(maxTime);
+    if (minRound !== undefined) queryParams['min-round'] = minRound;
+    if (maxRound !== undefined) queryParams['max-round'] = maxRound;
+    if (minPrice !== undefined) queryParams['min-price'] = minPrice;
+    if (maxPrice !== undefined) queryParams['max-price'] = maxPrice;
+    if (minTime !== undefined) queryParams['min-time'] = minTime;
+    if (maxTime !== undefined) queryParams['max-time'] = maxTime;
     if (currency) queryParams.currency = currency;
     if (sort) queryParams.sort = sort;
     if (next) queryParams.next = next;
-    if (limit) queryParams.limit = parseInt(limit);
+    if (limit !== undefined) queryParams.limit = limit;
 
     // Call the RPC function with the params parameter
     const { data, error } = await supabase
@@ -104,6 +105,8 @@ export const GET: RequestHandler = async ({ url, request }) => {
     return json(data, { headers: corsHeaders });
     
   } catch (error) {
+    const invalidParam = invalidParamResponse(error, corsHeaders);
+    if (invalidParam) return invalidParam;
     console.error('Error fetching marketplace sales:', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;

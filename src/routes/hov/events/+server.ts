@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
+import { InvalidParamError } from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -36,9 +37,6 @@ type EventQueryParams = {
   offset?: number;
   order?: 'asc' | 'desc';
 };
-
-// A request parameter that failed validation; its message is safe to return to the caller
-class InvalidParamError extends Error {}
 
 function normalizeParams(raw: Record<string, any>): EventQueryParams {
   const toInt = (v: any) => {
