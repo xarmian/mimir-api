@@ -14,6 +14,7 @@
   let maxRound = '';
   let minTimestamp = '';
   let maxTimestamp = '';
+  let timestamp = '';
   let offset = 0;
   let includes = '';
   let owner = '';
@@ -93,6 +94,12 @@
       if (nextToken) searchParams.set('next-token', nextToken);
       const queryString = searchParams.toString();
       return `${baseUrl}/arc200/approvals${queryString ? `?${queryString}` : ''}`;
+    } else if (actualEndpoint === 'arc200values') {
+      const searchParams = new URLSearchParams();
+      if (tokenIds) searchParams.set('tokenIds', tokenIds);
+      if (timestamp) searchParams.set('timestamp', timestamp);
+      const queryString = searchParams.toString();
+      return `${baseUrl}/arc200/values${queryString ? `?${queryString}` : ''}`;
     } else if (actualEndpoint === 'arc72tokens') {
       const searchParams = new URLSearchParams();
       if (contractId) searchParams.set('contractId', contractId);
@@ -289,6 +296,7 @@ func main() {
           <option value="arc200transfers">ARC200 Token Transfers</option>
           <option value="arc200tokens">ARC200 Tokens</option>
           <option value="arc200approvals">ARC200 Token Approvals</option>
+          <option value="arc200values">ARC200 Token Values</option>
           <option value="arc72tokens">ARC72 Tokens</option>
           <option value="arc72transfers">ARC72 Token Transfers</option>
           <option value="arc72collections">ARC72 Collections</option>
@@ -518,6 +526,23 @@ func main() {
             id="nextToken"
             bind:value={nextToken} 
             placeholder="Token for pagination" />
+        </div>
+      {:else if actualEndpoint === 'arc200values'}
+        <div class="input-group">
+          <label for="tokenIds">Token IDs (comma-separated)</label>
+          <input
+            type="text"
+            id="tokenIds"
+            bind:value={tokenIds}
+            placeholder="e.g. 420069,390001" />
+        </div>
+        <div class="input-group">
+          <label for="timestamp">Timestamp (optional)</label>
+          <input
+            type="text"
+            id="timestamp"
+            bind:value={timestamp}
+            placeholder="ISO 8601, e.g. 2025-01-31T00:00:00Z" />
         </div>
       {:else if actualEndpoint === 'arc72tokens'}
         <div class="input-group">
