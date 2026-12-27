@@ -414,6 +414,20 @@ describe('/arc200/transfers paging', () => {
 	});
 });
 
+describe('marketplace POST paging', () => {
+	it.each([
+		{ route: 'listings', POST: listings.POST },
+		{ route: 'sales', POST: sales.POST },
+		{ route: 'deletes', POST: deletes.POST }
+	])('$route uses next-token unless next is supplied', async ({ POST }) => {
+		await post(POST, { limit: 1, 'next-token': '41' });
+		expect(sentBody()).toMatchObject({ params: { next: '41', limit: 1 } });
+
+		await post(POST, { limit: 1, next: '40', 'next-token': '41' });
+		expect(sentBody(1)).toMatchObject({ params: { next: '40' } });
+	});
+});
+
 describe('/nft-indexer/v1/tokens metadataSearch', () => {
 	it.each(['{', '[1]', '5', 'true', 'null'])('GET refuses %s', async (metadataSearch) => {
 		await expectRefused(
