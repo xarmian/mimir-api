@@ -3,6 +3,16 @@ import { json } from '@sveltejs/kit';
 // A request parameter that failed validation; its message is safe to return to the caller.
 export class InvalidParamError extends Error {}
 
+// Marketplace functions return next-token but read the cursor from next.
+export function marketplacePostParams(body: unknown): unknown {
+	if (body === null || typeof body !== 'object' || Array.isArray(body)) return body;
+	const params = body as Record<string, unknown>;
+	const supplied = (value: unknown) =>
+		value !== undefined && value !== null && (typeof value !== 'string' || value.trim() !== '');
+	if (supplied(params.next) || !supplied(params['next-token'])) return body;
+	return { ...params, next: params['next-token'] };
+}
+
 // These helpers return undefined for a value that is not supplied or blank. They refuse a
 // malformed value because NaN and Infinity are sent as null, which the database treats as not
 // supplied.

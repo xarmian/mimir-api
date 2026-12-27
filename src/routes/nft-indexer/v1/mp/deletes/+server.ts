@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
-import { integer, invalidParamResponse, wholeNumber } from '$lib/server/params';
+import { integer, invalidParamResponse, marketplacePostParams, wholeNumber } from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -25,7 +25,7 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
     // Call the RPC function with a single JSON parameter
     const { data, error } = await supabase
       .rpc('mp_get_deletes', {
-        params: requestParams
+        params: marketplacePostParams(requestParams)
       }).abortSignal(request.signal);
 
     if (error) {
