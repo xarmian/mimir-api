@@ -457,6 +457,25 @@ describe('/nft-indexer/v1/tokens metadataSearch', () => {
 	});
 });
 
+describe('/arc200/balances, when the database refuses the accounts', () => {
+	const refused = { message: 'Invalid Algorand address format: 5', code: 'P0001' };
+
+	it.each([
+		[{ accountId: 5 }, 'accountId must be text'],
+		[{ accountIds: false }, 'accountIds must be comma-separated text or a list of text values'],
+		[{ accountIds: ['A', 5] }, 'accountIds must be comma-separated text or a list of text values']
+	])('POST names the field that is not text in %j', async (body, error) => {
+		fetchMock.mockImplementation(async () => Response.json(refused, { status: 400 }));
+		const response = await post(balances.POST, body);
+		expect(response.status).toBe(400);
+		expect(await response.json()).toEqual({ error });
+	});
+
+	it('POST keeps the answer the database gives for a value that is not text', async () => {
+		expect((await post(balances.POST, { accountId: true })).status).toBe(200);
+	});
+});
+
 describe('/v1/currencies', () => {
 	const EUR_RATE = 0.93;
 

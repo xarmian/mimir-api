@@ -75,6 +75,28 @@ describe.each(['timeout', 'network'] as const)('%s failures', (failure) => {
 	);
 });
 
+function postBody(handler: RequestHandler, body: string) {
+	const url = new URL('https://app.invalid');
+	return handler({ url, params: {}, request: new Request(url, { method: 'POST', body }) } as never);
+}
+
+it.each(routes.filter(([, route]) => route.POST))(
+	'%s refuses a body it cannot read as the mistake of the caller',
+	async (path, route) => {
+		const fetchMock = vi.fn<typeof fetch>(async () => Response.json([]));
+		vi.stubGlobal('fetch', fetchMock);
+		const malformed = await postBody(route.POST!, '{');
+		expect(malformed.status).toBe(400);
+		expect(await malformed.json()).toEqual({ error: 'Invalid JSON payload.' });
+		expect(fetchMock).not.toHaveBeenCalled();
+
+		// These routes answer a body of JSON null as a request without parameters.
+		const acceptsNull = /nft-indexer|arc200\/tokens|hov\/events/.test(path);
+		const empty = await postBody(route.POST!, 'null');
+		expect(empty.status).toBe(acceptsNull ? 200 : 400);
+	}
+);
+
 it.each(['currency fetch', 'past price', 'name lookup'])(
 	'propagates transport failure from the secondary %s',
 	async (step) => {

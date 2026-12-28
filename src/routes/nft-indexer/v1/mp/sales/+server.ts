@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
-import { decimal, integer, invalidParamResponse, marketplacePostParams, wholeNumber } from '$lib/server/params';
+import { decimal, integer, invalidParamResponse, jsonBody, marketplacePostParams, wholeNumber } from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -20,7 +20,7 @@ export const OPTIONS: RequestHandler = async () => {
 export const POST: RequestHandler = async ({ request }: { request: Request }) => {
   try {
     // Get parameters from request body
-    const requestParams = await request.json();
+    const requestParams = await jsonBody(request);
     
     // Call the RPC function with a single JSON parameter
     const { data, error } = await supabase
@@ -37,6 +37,8 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
     return json(data, { headers: corsHeaders });
     
   } catch (error) {
+    const invalidParam = invalidParamResponse(error, corsHeaders);
+    if (invalidParam) return invalidParam;
     console.error('Error fetching marketplace sales:', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;

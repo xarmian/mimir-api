@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
+import { invalidParamResponse, requiredJsonBody } from '$lib/server/params';
 
 // TODO: Consider if CORS headers are needed here, similar to other endpoints.
 // const corsHeaders = {
@@ -17,7 +18,7 @@ import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
 
 export const POST: RequestHandler = async ({ request }) => {
   try {
-    const body = await request.json();
+    const body = await requiredJsonBody(request);
     const { account_addresses, last_known_round } = body;
 
     if (!Array.isArray(account_addresses) || account_addresses.some(addr => typeof addr !== 'string')) {
@@ -48,12 +49,11 @@ export const POST: RequestHandler = async ({ request }) => {
 
     return json({ refresh });
   } catch (error) {
+    const invalidParam = invalidParamResponse(error);
+    if (invalidParam) return invalidParam;
     console.error('Error processing should-refresh request:', error);
     const upstreamResponse = upstreamErrorResponse(error);
     if (upstreamResponse) return upstreamResponse;
-    if (error instanceof SyntaxError) {
-      return json({ error: 'Invalid JSON payload.' }, { status: 400 });
-    }
     return json({ error: 'An unexpected error occurred processing your request.' }, { status: 500 });
   }
 };

@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
+import { invalidParamResponse, requiredJsonBody } from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -68,7 +69,7 @@ function prepareRpcParams(params: Record<string, any>): Record<string, any> {
 export const POST: RequestHandler = async ({ request }: { request: Request }) => {
   try {
     // Get parameters from request body
-    const requestParams = await request.json();
+    const requestParams = await requiredJsonBody(request);
 
     // Prepare parameters for RPC call
     const rpcParams = prepareRpcParams(requestParams);
@@ -89,6 +90,8 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
     return json(data, { headers: corsHeaders });
 
   } catch (error: any) {
+    const invalidParam = invalidParamResponse(error, corsHeaders);
+    if (invalidParam) return invalidParam;
     console.error('Error fetching ARC200 pools (POST):', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;

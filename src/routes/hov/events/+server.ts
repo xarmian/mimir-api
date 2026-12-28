@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
-import { InvalidParamError } from '$lib/server/params';
+import { InvalidParamError, jsonBody } from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -160,13 +160,7 @@ async function resolveEnvoiNames(addresses: string[], signal: AbortSignal): Prom
 
 export const POST: RequestHandler = async ({ request }: { request: Request }) => {
   try {
-    let body;
-    try {
-      body = await request.json();
-    } catch (error) {
-      if (!(error instanceof SyntaxError)) throw error;
-      return json({ error: 'Invalid JSON payload.' }, { status: 400, headers: corsHeaders });
-    }
+    const body = await jsonBody(request);
     const params = normalizeParams(body ?? {});
     const { data, count } = await queryEvents(params, request.signal);
 
