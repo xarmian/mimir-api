@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
+import { invalidParamResponse, requiredJsonBody } from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -41,7 +42,7 @@ function transformResponse(data: Array<{ token_id: number; usd_value: number | n
 export const POST: RequestHandler = async ({ request }: { request: Request }) => {
   try {
     // Get parameters from request body
-    const requestParams = await request.json();
+    const requestParams = await requiredJsonBody(request);
     
     // Extract tokenIds and timestamp
     const { tokenIds, timestamp } = requestParams;
@@ -83,6 +84,8 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
     return json(transformedData, { headers: corsHeaders });
     
   } catch (error: any) {
+    const invalidParam = invalidParamResponse(error, corsHeaders);
+    if (invalidParam) return invalidParam;
     console.error('Error fetching ARC200 token values:', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;

@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
-import { integer, invalidParamResponse, wholeNumber } from '$lib/server/params';
+import { integer, invalidParamResponse, requiredJsonBody, wholeNumber } from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -64,7 +64,7 @@ function formatTransfersResponse(data: any[], offset: number, limit: number) {
 export const POST: RequestHandler = async ({ request }: { request: Request }) => {
   try {
     // Get parameters from request body
-    const requestParams = await request.json();
+    const requestParams = await requiredJsonBody(request);
     const nextToken = wholeNumber('next-token', requestParams['next-token']);
     const requestedLimit = toNumber(requestParams.limit || 100);
     const limit =

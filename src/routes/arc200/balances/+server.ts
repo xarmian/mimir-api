@@ -1,7 +1,13 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
-import { integer, invalidParamResponse, wholeNumber } from '$lib/server/params';
+import {
+  integer,
+  InvalidParamError,
+  invalidParamResponse,
+  requiredJsonBody,
+  wholeNumber
+} from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -32,6 +38,17 @@ function hasRequiredIdentifier(p: Record<string, unknown>): boolean {
   return nonEmpty(p.accountId) || nonEmpty(p.accountIds) || nonEmpty(p.contractId);
 }
 
+// Names the account field of a refused request that is not text. It is only called once the
+// database has refused: it reads some other values, such as true and 2222, as the address of an
+// account without balances, and that answer stays.
+function refuseNonTextAccounts(p: Record<string, unknown>) {
+  const textOrMissing = (v: unknown) => v === undefined || v === null || typeof v === 'string';
+  if (!textOrMissing(p.accountId)) throw new InvalidParamError('accountId must be text');
+  if (Array.isArray(p.accountIds) ? !p.accountIds.every(textOrMissing) : !textOrMissing(p.accountIds)) {
+    throw new InvalidParamError('accountIds must be comma-separated text or a list of text values');
+  }
+}
+
 // Handle OPTIONS request for CORS preflight
 export const OPTIONS: RequestHandler = async () => {
   return new Response(null, {
@@ -45,7 +62,7 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
     // Get parameters from request body. The RPC accepts accountIds (JSON array
     // or comma-separated string) in addition to the scalar accountId (TASK-281),
     // and POST forwards the body verbatim, so no per-field mapping is needed.
-    const requestParams = await request.json();
+    const requestParams = await requiredJsonBody(request);
 
     // Refuses an invalid contractId; the body is still forwarded as it is.
     wholeNumber('contractId', requestParams.contractId);
@@ -64,6 +81,7 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
       }).abortSignal(request.signal);
 
     if (error) {
+      if (error.code === 'P0001') refuseNonTextAccounts(requestParams);
       console.error('Supabase RPC error:', error);
       throw error;
     }

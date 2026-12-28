@@ -3,6 +3,24 @@ import { json } from '@sveltejs/kit';
 // A request parameter that failed validation; its message is safe to return to the caller.
 export class InvalidParamError extends Error {}
 
+// The parsed JSON body of a request; a body that is not valid JSON is the caller's mistake.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- each route checks its own fields
+export async function jsonBody(request: Request): Promise<any> {
+	try {
+		return await request.json();
+	} catch (error) {
+		if (error instanceof SyntaxError) throw new InvalidParamError('Invalid JSON payload.');
+		throw error;
+	}
+}
+
+// For routes that cannot answer a body of JSON null. The others take it as no parameters.
+export async function requiredJsonBody(request: Request) {
+	const body = await jsonBody(request);
+	if (body === null) throw new InvalidParamError('The request body must be a JSON object.');
+	return body;
+}
+
 // Marketplace functions return next-token but read the cursor from next.
 export function marketplacePostParams(body: unknown): unknown {
 	if (body === null || typeof body !== 'object' || Array.isArray(body)) return body;
