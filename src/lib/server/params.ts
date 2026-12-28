@@ -78,10 +78,12 @@ export function requireInRange(name: string, value: number, bits: 32 | 64) {
 
 // Names the parameter when a query failed because its text is not a date. The database reads more
 // forms than Date.parse, such as now, so it decides first.
-export function refuseInvalidTimestamp(name: string, error: { code?: string }) {
-	if (error.code === '22007' || error.code === '22008') {
-		throw new InvalidParamError(`${name} is not a valid timestamp`);
-	}
+export function refuseInvalidTimestamp(name: string, error: { code?: string; message: string }) {
+	// Not a date, a field out of range, an offset out of range. 22023 covers any invalid parameter.
+	const invalid =
+		['22007', '22008', '22009'].includes(error.code ?? '') ||
+		(error.code === '22023' && error.message.startsWith('time zone '));
+	if (invalid) throw new InvalidParamError(`${name} is not a valid timestamp`);
 }
 
 export function invalidParamResponse(error: unknown, headers?: HeadersInit): Response | undefined {
