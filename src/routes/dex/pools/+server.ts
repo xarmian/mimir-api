@@ -1,7 +1,12 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
-import { invalidParamResponse, requiredJsonBody } from '$lib/server/params';
+import {
+  InvalidParamError,
+  invalidParamResponse,
+  requiredJsonBody,
+  requireInRange
+} from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -16,6 +21,12 @@ export const OPTIONS: RequestHandler = async () => {
   });
 };
 
+// get_arc200_pools refuses a malformed tokenId or nextToken with a message for the caller. The text
+// of any other error is internal.
+function isInvalidPoolFilter(error: { code?: string; message: string }): boolean {
+  return error.code === 'P0001' && /^Invalid (tokenId|nextToken) format\./.test(error.message);
+}
+
 // Shared function to prepare parameters for the RPC call
 function prepareRpcParams(params: Record<string, any>): Record<string, any> {
   const rpcParams: Record<string, any> = {};
@@ -24,8 +35,9 @@ function prepareRpcParams(params: Record<string, any>): Record<string, any> {
   if (params.poolId !== undefined && params.poolId !== null) {
     rpcParams.poolId = parseInt(String(params.poolId), 10);
     if (isNaN(rpcParams.poolId)) {
-        throw new Error('Invalid poolId format. Must be a number.');
+        throw new InvalidParamError('Invalid poolId format. Must be a number.');
     }
+    requireInRange('poolId', rpcParams.poolId, 64);
   }
 
   // Pass tokenId as string if present
@@ -79,8 +91,7 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
 
     if (error) {
       console.error('Supabase RPC error (POST /dex/pools):', error);
-      // Check for specific function-raised errors
-      if (error.message.includes('Invalid')) {
+      if (isInvalidPoolFilter(error)) {
          return json({ error: error.message }, { status: 400, headers: corsHeaders });
       }
       throw error; // Re-throw other Supabase errors
@@ -89,16 +100,12 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
     // Return the data directly as the function returns the desired JSON structure
     return json(data, { headers: corsHeaders });
 
-  } catch (error: any) {
+  } catch (error) {
     const invalidParam = invalidParamResponse(error, corsHeaders);
     if (invalidParam) return invalidParam;
     console.error('Error fetching ARC200 pools (POST):', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;
-    // Handle specific validation errors from prepareRpcParams
-     if (error.message.startsWith('Invalid')) {
-        return json({ error: error.message }, { status: 400, headers: corsHeaders });
-     }
     // Generic internal server error for other cases
     return json({ error: 'Internal server error' }, {
       status: 500,
@@ -127,8 +134,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
 
     if (error) {
       console.error('Supabase RPC error (GET /dex/pools):', error);
-       // Check for specific function-raised errors
-      if (error.message.includes('Invalid')) {
+      if (isInvalidPoolFilter(error)) {
          return json({ error: error.message }, { status: 400, headers: corsHeaders });
       }
       throw error; // Re-throw other Supabase errors
@@ -137,14 +143,12 @@ export const GET: RequestHandler = async ({ url, request }) => {
     // Return the data directly
     return json(data, { headers: corsHeaders });
 
-  } catch (error: any) {
+  } catch (error) {
+    const invalidParam = invalidParamResponse(error, corsHeaders);
+    if (invalidParam) return invalidParam;
     console.error('Error fetching ARC200 pools (GET):', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;
-     // Handle specific validation errors from prepareRpcParams
-     if (error.message.startsWith('Invalid')) {
-        return json({ error: error.message }, { status: 400, headers: corsHeaders });
-     }
     // Generic internal server error
     return json({ error: 'Internal server error' }, {
       status: 500,
