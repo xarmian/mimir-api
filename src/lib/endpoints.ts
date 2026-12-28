@@ -339,7 +339,7 @@ const arc72Tokens = {
       {
         name: 'tokenIds',
         type: 'string',
-        description: 'Filter by token IDs',
+        description: 'Comma-separated token IDs. Send one contractId with them, or write each ID as contractId_tokenId',
         required: false
       },
       {

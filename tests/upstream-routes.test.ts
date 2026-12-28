@@ -18,7 +18,7 @@ const params = {
 	last_known_round: 1,
 	appId: 1,
 	address: 'test-address',
-	tokenIds: ['1'],
+	tokenIds: ['1_1'],
 	startTs: '2026-10-28T00:00:00Z',
 	endTs: '2026-10-29T00:00:00Z'
 };

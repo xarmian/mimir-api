@@ -121,7 +121,8 @@ export const GET: RequestHandler = async ({ url, request }) => {
 
     if (contractId !== undefined) queryParams.contractId = contractId;
     if (accountId) queryParams.accountId = accountId;
-    if (accountIds) queryParams.accountIds = accountIds;
+    // An empty list is sent on without an accountId: dropped, it would answer with all holders.
+    if (accountIds || (accountIds !== null && !accountId)) queryParams.accountIds = accountIds;
     if (symbol) queryParams.symbol = symbol;
     if (verified !== undefined) queryParams.verified = verified;
     if (limit !== undefined) queryParams.limit = limit;

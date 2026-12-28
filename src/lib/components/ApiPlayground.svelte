@@ -579,7 +579,7 @@ func main() {
             type="text" 
             id="tokenIds"
             bind:value={tokenIds} 
-            placeholder="Comma-separated token IDs" />
+            placeholder="e.g. 398078_1,398078_2" />
         </div>
         <div class="input-group">
           <label for="approved">Approved Address (optional)</label>

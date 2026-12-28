@@ -1,7 +1,12 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
-import { integer, invalidParamResponse, jsonBody } from '$lib/server/params';
+import {
+  integer,
+  invalidParamResponse,
+  jsonBody,
+  requireTokenCollection
+} from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -27,7 +32,18 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
     // - metadataText: string to search across all metadata fields
     // - metadataSearch: object with key-value pairs to match in metadata
     // Example: {"contractId": 398078, "metadataText": "Bored", "metadataSearch": {"properties.BACKGROUND": "Orange"}}
-    const requestParams = await jsonBody(request);
+    let requestParams = await jsonBody(request);
+
+    // The database fails on a list with a contractId_tokenId entry; it reads the same IDs as text.
+    const tokenIds = requestParams?.tokenIds;
+    if (
+      Array.isArray(tokenIds) &&
+      tokenIds.every((id) => typeof id === 'string' || typeof id === 'number') &&
+      tokenIds.some((id) => String(id).includes('_'))
+    ) {
+      requestParams = { ...requestParams, tokenIds: tokenIds.join(',') };
+    }
+    requireTokenCollection(requestParams);
     
     // Call the RPC function with a single JSON parameter
     const { data, error } = await supabase
@@ -125,6 +141,8 @@ export const GET: RequestHandler = async ({ url, request }) => {
     if (hasMetadataParams && !metadataSearch) {
       queryParams.metadataSearch = metadataParams;
     }
+
+    requireTokenCollection(queryParams);
 
     // Call the RPC function with the params parameter
     const { data, error } = await supabase
