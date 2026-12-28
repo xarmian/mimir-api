@@ -541,6 +541,23 @@ describe('/v1/currencies', () => {
 	});
 });
 
+it.each([
+	['GET', (query: Record<string, string>) => get(events.GET, query)],
+	['POST', (query: Record<string, string>) => post(events.POST, query)]
+])('/hov/events %s finds an event by the transaction ID it returned', async (_method, call) => {
+	const stored = Buffer.from('A2'.repeat(26)).toString('hex');
+	fetchMock.mockImplementation(async (input) =>
+		Response.json(String(input).includes('/hov_events') ? [{ round: 1, txid: stored }] : [])
+	);
+	const [event] = (await (await call({})).json()).data;
+	fetchMock.mockClear();
+	for (const txid of [event.txid, stored]) await call({ txid });
+	const filters = fetchMock.mock.calls.map(([input]) =>
+		new URL(String(input)).searchParams.get('txid')
+	);
+	expect(filters).toEqual([`eq.${stored}`, `eq.${stored}`]);
+});
+
 describe('/hov/events errors', () => {
 	const methods = [
 		['GET', (query: Record<string, string>) => get(events.GET, query)],

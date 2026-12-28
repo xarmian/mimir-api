@@ -94,7 +94,7 @@ async function queryEvents(params: EventQueryParams, signal: AbortSignal) {
   if (params.appId !== undefined) q = q.eq('app_id', params.appId);
   if (params.who) q = q.eq('who', params.who);
   if (params.eventType) q = q.eq('event_type', params.eventType);
-  if (params.txid) q = q.eq('txid', params.txid);
+  if (params.txid) q = q.eq('txid', encodeTxid(params.txid));
   if (params.roundGte !== undefined) q = q.gte('round', params.roundGte);
   if (params.roundLte !== undefined) q = q.lte('round', params.roundLte);
   if (params.claimRound !== undefined) q = q.eq('claim_round', params.claimRound);
@@ -237,6 +237,11 @@ export const GET: RequestHandler = async ({ url, request }) => {
 
 function isHexString(s: any): s is string {
   return typeof s === 'string' && s.length % 2 === 0 && /^[0-9a-fA-F]+$/.test(s);
+}
+
+// The table holds the hex of the ID's text. A value in another form is compared as it is.
+function encodeTxid(txid: string): string {
+  return /^[A-Z2-7]{52}$/.test(txid) ? Buffer.from(txid).toString('hex') : txid;
 }
 
 function decodeTxid(txid: any): any {
