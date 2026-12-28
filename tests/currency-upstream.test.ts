@@ -26,28 +26,47 @@ function event(currency = 'EUR'): RequestEvent {
 	return fixture as RequestEvent;
 }
 
-it('returns 504 JSON when the currency body aborts after headers on our deadline', async () => {
+// The three requests start together, so the rates request is known by its URL, not by its turn.
+function stubRates(rates: typeof fetch) {
 	vi.stubGlobal(
 		'fetch',
-		vi
-			.fn<typeof fetch>()
-			.mockResolvedValueOnce(new Response('1'))
-			.mockResolvedValueOnce(new Response('1'))
-			.mockImplementation(
-				async (_input, init) =>
-					new Response(
-						new ReadableStream({
-							start(controller) {
-								init?.signal?.addEventListener(
-									'abort',
-									() => {
-										controller.error(new DOMException('Body read aborted', 'AbortError'));
-									},
-									{ once: true }
-								);
-							}
-						})
-					)
+		vi.fn<typeof fetch>(async (input, init) =>
+			String(input).includes('currency-api') ? rates(input, init) : new Response('1')
+		)
+	);
+}
+
+it('sends the requests for both prices and the rates without waiting for an answer', async () => {
+	let release = () => {};
+	const allSent = new Promise<void>((resolve) => (release = resolve));
+	const fetchMock = vi.fn<typeof fetch>(async (input) => {
+		if (fetchMock.mock.calls.length === 3) release();
+		await allSent;
+		return new Response(String(input).includes('currency-api') ? '{"usd":{"eur":1}}' : '1');
+	});
+	vi.stubGlobal('fetch', fetchMock);
+	const response = await Promise.race([
+		GET(event()),
+		new Promise<undefined>((resolve) => setTimeout(resolve, 500))
+	]);
+	expect(response?.status).toBe(200);
+});
+
+it('returns 504 JSON when the currency body aborts after headers on our deadline', async () => {
+	stubRates(
+		async (_input, init) =>
+			new Response(
+				new ReadableStream({
+					start(controller) {
+						init?.signal?.addEventListener(
+							'abort',
+							() => {
+								controller.error(new DOMException('Body read aborted', 'AbortError'));
+							},
+							{ once: true }
+						);
+					}
+				})
 			)
 	);
 	const response = await GET(event());
@@ -59,14 +78,7 @@ it('returns 504 JSON when the currency body aborts after headers on our deadline
 it.each([400, 404, 429, 500, 504, 524])(
 	'returns 502 JSON for a direct currency upstream HTTP %i',
 	async (status) => {
-		vi.stubGlobal(
-			'fetch',
-			vi
-				.fn<typeof fetch>()
-				.mockResolvedValueOnce(new Response('1'))
-				.mockResolvedValueOnce(new Response('1'))
-				.mockResolvedValueOnce(new Response('Upstream error details', { status }))
-		);
+		stubRates(async () => new Response('Upstream error details', { status }));
 		const response = await GET(event());
 		expect(response.status).toBe(502);
 		expect(await response.json()).toEqual({ error: 'Upstream request failed' });
