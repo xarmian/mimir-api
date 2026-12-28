@@ -31,6 +31,31 @@ export function marketplacePostParams(body: unknown): unknown {
 	return { ...params, next: params['next-token'] };
 }
 
+// The database drops a token ID that names no collection, and with none left it answers with all
+// tokens. Refused only when no ID is usable; a request without IDs is not refused.
+export function requireTokenCollection(params: unknown) {
+	const { tokenIds, contractId } = (params ?? {}) as Record<string, unknown>;
+	const filled = (value: unknown) => String(value ?? '').trim() !== '';
+	const split = (value: unknown) =>
+		String(value ?? '')
+			.split(',')
+			.filter(filled);
+	const oneContract =
+		typeof contractId === 'number' ||
+		(typeof contractId === 'string' && split(contractId).length === 1);
+	// The database reads the first two parts of an ID with a "_".
+	const usable = (id: string) => (id.includes('_') ? id.split('_', 2).every(filled) : oneContract);
+	const ids = (Array.isArray(tokenIds) ? tokenIds : [tokenIds]).flatMap((entry) => {
+		if (entry === null || typeof entry !== 'object') return split(entry).map(usable);
+		return filled(entry.tokenId) ? [oneContract || (entry.contractId ?? null) !== null] : [];
+	});
+	if (ids.length > 0 && !ids.includes(true)) {
+		throw new InvalidParamError(
+			'tokenIds need a collection: send one contractId, or write each ID as contractId_tokenId'
+		);
+	}
+}
+
 // These helpers return undefined for a value that is not supplied or blank. They refuse a
 // malformed value because NaN and Infinity are sent as null, which the database treats as not
 // supplied.

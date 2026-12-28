@@ -461,6 +461,44 @@ describe('/nft-indexer/v1/tokens metadataSearch', () => {
 	});
 });
 
+it('nft tokens refuse IDs without a collection', async () => {
+	const error =
+		'tokenIds need a collection: send one contractId, or write each ID as contractId_tokenId';
+	await expectRefused(await get(tokens.GET, { tokenIds: '8,9' }), error);
+	for (const body of [
+		{ tokenIds: '8,9' },
+		{ tokenIds: ['8'] },
+		{ tokenIds: 8 },
+		{ tokenIds: '1', contractId: '11,12' }
+	]) {
+		await expectRefused(await post(tokens.POST, body), error);
+	}
+
+	const accepted = [
+		{ tokenIds: '8,9', contractId: '11' },
+		{ tokenIds: '11_1,9' },
+		{ tokenIds: [{ tokenId: '8' }], contractId: 11 },
+		{ tokenIds: '' },
+		{ tokenIds: [] }
+	];
+	for (const [call, params] of accepted.entries()) {
+		expect((await post(tokens.POST, params)).status).toBe(200);
+		expect(sentBody(call)).toEqual({ params });
+	}
+});
+
+it('nft tokens send a list of IDs that name their collection as text', async () => {
+	expect((await post(tokens.POST, { tokenIds: ['11_1', '12_2'] })).status).toBe(200);
+	expect(sentBody()).toEqual({ params: { tokenIds: '11_1,12_2' } });
+});
+
+it('balances of an empty account list', async () => {
+	await get(balances.GET, { contractId: '5', accountIds: '' });
+	expect(sentBody()).toEqual({ params: { contractId: 5, accountIds: '' } });
+	await get(balances.GET, { contractId: '5', accountIds: '', accountId: 'test-address' });
+	expect(sentBody(1)).toEqual({ params: { contractId: 5, accountId: 'test-address' } });
+});
+
 describe('/arc200/balances, when the database refuses the accounts', () => {
 	const refused = { message: 'Invalid Algorand address format: 5', code: 'P0001' };
 

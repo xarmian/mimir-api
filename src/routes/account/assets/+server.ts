@@ -21,6 +21,10 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
   try {
     // Get parameters from request body
     const requestParams = await requiredJsonBody(request);
+
+    // Refuses an invalid filter; the body is still forwarded as it is.
+    wholeNumber('contractId', requestParams.contractId);
+    wholeNumber('verified', requestParams.verified);
     
     // Call the RPC function with a single JSON parameter
     const { data, error } = await supabase
