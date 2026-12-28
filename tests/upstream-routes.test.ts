@@ -97,24 +97,32 @@ it.each(routes.filter(([, route]) => route.POST))(
 	}
 );
 
+// Which secondary request this is, if any. The currency requests start together, so they are
+// known by what they ask for, not by their turn.
+function secondaryStep(input: Parameters<typeof fetch>[0], init?: RequestInit) {
+	const url = String(input);
+	if (url.includes('currency-api')) return 'currency fetch';
+	if (url.includes('/calculate_token_usd_value')) {
+		return String(init?.body).includes('p_timestamp') ? 'past price' : undefined;
+	}
+	return url.includes('/hov_events') ? undefined : 'name lookup';
+}
+
+function secondaryAnswer(step: string, request: string | undefined) {
+	if (request === 'currency fetch') return new Response('{"usd":{"eur":1}}');
+	return new Response(step === 'name lookup' ? '[{"who":"test-address"}]' : '1');
+}
+
 it.each(['currency fetch', 'past price', 'name lookup'])(
 	'propagates transport failure from the secondary %s',
 	async (step) => {
 		vi.stubGlobal(
 			'fetch',
-			vi
-				.fn<typeof fetch>()
-				.mockResolvedValueOnce(
-					new Response(step === 'name lookup' ? '[{"who":"test-address"}]' : '1')
-				)
-				.mockImplementationOnce(async () => {
-					if (step !== 'currency fetch') throw new TypeError('fetch failed');
-					return new Response('1');
-				})
-				.mockImplementation(async () => {
-					if (step === 'currency fetch') throw new TypeError('fetch failed');
-					return new Response('{"usd":{"eur":1}}');
-				})
+			vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+				const request = secondaryStep(input, init);
+				if (request === step) throw new TypeError('fetch failed');
+				return secondaryAnswer(step, request);
+			})
 		);
 		const path =
 			step === 'name lookup'
@@ -154,12 +162,10 @@ it.each(['past price', 'currency fetch', 'name lookup'])(
 		const caller = new AbortController();
 		const reason = new DOMException('Client disconnected', 'AbortError');
 		const observed: (AbortSignal | null | undefined)[] = [];
-		const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (_input, init) => {
+		const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
 			observed.push(init?.signal);
-			const targetCall = step === 'currency fetch' ? 3 : 2;
-			if (observed.length < targetCall) {
-				return new Response(step === 'name lookup' ? '[{"who":"test-address"}]' : '1');
-			}
+			const request = secondaryStep(input, init);
+			if (request !== step) return secondaryAnswer(step, request);
 			caller.abort(reason);
 			return new Promise((_resolve, reject) => {
 				const signal = init?.signal;
@@ -173,7 +179,7 @@ it.each(['past price', 'currency fetch', 'name lookup'])(
 				? '../src/routes/hov/events/+server.ts'
 				: '../src/routes/v1/currencies/[...currency]/+server.ts';
 		await modules[path].GET!(event('GET', caller.signal));
-		expect(observed.length).toBe(step === 'currency fetch' ? 3 : 2);
+		expect(observed.length).toBe(step === 'name lookup' ? 2 : 3);
 		for (const signal of observed) {
 			expect(signal?.reason).toBe(reason);
 		}
