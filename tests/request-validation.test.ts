@@ -13,6 +13,10 @@ import * as listings from '../src/routes/nft-indexer/v1/mp/listings/+server';
 import * as sales from '../src/routes/nft-indexer/v1/mp/sales/+server';
 import * as deletes from '../src/routes/nft-indexer/v1/mp/deletes/+server';
 import * as events from '../src/routes/hov/events/+server';
+import * as leaderboard from '../src/routes/hov/leaderboard/+server';
+import * as players from '../src/routes/hov/players/+server';
+import * as pools from '../src/routes/dex/pools/+server';
+import * as values from '../src/routes/arc200/values/+server';
 import * as currencies from '../src/routes/v1/currencies/[...currency]/+server';
 
 vi.mock('$env/static/public', () => ({
@@ -473,6 +477,66 @@ describe('/arc200/balances, when the database refuses the accounts', () => {
 
 	it('POST keeps the answer the database gives for a value that is not text', async () => {
 		expect((await post(balances.POST, { accountId: true })).status).toBe(200);
+	});
+});
+
+describe('errors of the database', () => {
+	const period = { startTs: '2026-12-01', endTs: '2026-12-02' };
+	const valid: [string, typeof values, Record<string, string>][] = [
+		['/arc200/values', values, { tokenIds: '1' }],
+		['/dex/pools', pools, {}],
+		['/hov/leaderboard', leaderboard, { appId: '1', ...period }],
+		['/hov/players', players, { appId: '1', address: 'A' }]
+	];
+
+	// Sends the request with GET and with POST while the database refuses it.
+	async function refusedBoth(
+		route: typeof values,
+		params: Record<string, string>,
+		error: { code: string; message: string }
+	) {
+		fetchMock.mockImplementation(async () => Response.json(error, { status: 400 }));
+		const answers = [];
+		for (const response of [await get(route.GET, params), await post(route.POST, params)]) {
+			answers.push([response.status, (await response.json()).error]);
+		}
+		return answers;
+	}
+
+	it.each(valid)(
+		'%s keeps the text of an unexpected one to itself',
+		async (_name, route, params) => {
+			for (const message of ['Invalid input for column app_id', 'permission required']) {
+				const answers = await refusedBoth(route, params, { code: 'P0001', message });
+				expect(answers).toEqual(Array(2).fill([500, 'Internal server error']));
+			}
+		}
+	);
+
+	it.each(['Invalid tokenId format. Contained no valid bigints.', 'Invalid nextToken format. No.'])(
+		'/dex/pools passes on %j',
+		async (message) => {
+			const answers = await refusedBoth(pools, { tokenId: ',' }, { code: 'P0001', message });
+			expect(answers).toEqual(Array(2).fill([400, message]));
+		}
+	);
+
+	it.each([
+		['timestamp', values, { tokenIds: '1', timestamp: 'x' }],
+		['startTs or endTs', leaderboard, { appId: '1', ...period, startTs: '2026' }]
+	])('names %s when it is not a date', async (name, route, params) => {
+		const error = { code: '22007', message: 'invalid input syntax for type timestamp: "x"' };
+		const answers = await refusedBoth(route, params, error);
+		expect(answers).toEqual(Array(2).fill([400, `${name} is not a valid timestamp`]));
+	});
+
+	it.each([
+		['poolId', pools, { poolId: '9223372036854775808' }],
+		['appId', players, { appId: '9223372036854775808', address: 'A' }],
+		['limit', leaderboard, { appId: '1', ...period, limit: '2147483648' }]
+	])('refuses a %s it cannot store', async (name, route, params) => {
+		await expectRefused(await get(route.GET, params), `${name} is out of range`);
+		await expectRefused(await post(route.POST, params), `${name} is out of range`);
 	});
 });
 

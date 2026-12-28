@@ -1,7 +1,12 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
-import { invalidParamResponse, requiredJsonBody } from '$lib/server/params';
+import {
+  InvalidParamError,
+  invalidParamResponse,
+  requiredJsonBody,
+  requireInRange
+} from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -24,17 +29,18 @@ function prepareRpcParams(params: Record<string, any>): { p_app_id: number; p_pl
   if (params.appId !== undefined && params.appId !== null) {
     rpcParams.p_app_id = parseInt(String(params.appId), 10);
     if (isNaN(rpcParams.p_app_id)) {
-        throw new Error('Invalid appId format. Must be a number.');
+        throw new InvalidParamError('Invalid appId format. Must be a number.');
     }
+    requireInRange('appId', rpcParams.p_app_id, 64);
   } else {
-    throw new Error('appId is required');
+    throw new InvalidParamError('appId is required');
   }
 
   // Pass address as string if present
   if (params.address !== undefined && params.address !== null) {
     rpcParams.p_player_address = String(params.address);
   } else {
-    throw new Error('address is required');
+    throw new InvalidParamError('address is required');
   }
 
   return rpcParams as { p_app_id: number; p_player_address: string };
@@ -54,26 +60,18 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
         
     if (error) {
       console.error('Supabase RPC error (POST /hov/players):', error);
-      // Check for specific function-raised errors
-      if (error.message.includes('Invalid')) {
-         return json({ error: error.message }, { status: 400, headers: corsHeaders });
-      }
       throw error; // Re-throw other Supabase errors
     }
 
     // Return the data directly as the function returns the desired JSON structure
     return json(data, { headers: corsHeaders });
 
-  } catch (error: any) {
+  } catch (error) {
     const invalidParam = invalidParamResponse(error, corsHeaders);
     if (invalidParam) return invalidParam;
     console.error('Error fetching Hov player stats (POST):', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;
-    // Handle specific validation errors from prepareRpcParams
-     if (error.message.startsWith('Invalid') || error.message.includes('required')) {
-        return json({ error: error.message }, { status: 400, headers: corsHeaders });
-     }
     // Generic internal server error for other cases
     return json({ error: 'Internal server error' }, {
       status: 500,
@@ -99,24 +97,18 @@ export const GET: RequestHandler = async ({ url, request }) => {
 
     if (error) {
       console.error('Supabase RPC error (GET /hov/players):', error);
-       // Check for specific function-raised errors
-      if (error.message.includes('Invalid')) {
-         return json({ error: error.message }, { status: 400, headers: corsHeaders });
-      }
       throw error; // Re-throw other Supabase errors
     }
 
     // Return the data directly
     return json(data, { headers: corsHeaders });
 
-  } catch (error: any) {
+  } catch (error) {
+    const invalidParam = invalidParamResponse(error, corsHeaders);
+    if (invalidParam) return invalidParam;
     console.error('Error fetching Hov player stats (GET):', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;
-     // Handle specific validation errors from prepareRpcParams
-     if (error.message.startsWith('Invalid') || error.message.includes('required')) {
-        return json({ error: error.message }, { status: 400, headers: corsHeaders });
-     }
     // Generic internal server error
     return json({ error: 'Internal server error' }, {
       status: 500,

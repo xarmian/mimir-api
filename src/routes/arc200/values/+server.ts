@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
-import { invalidParamResponse, requiredJsonBody } from '$lib/server/params';
+import { invalidParamResponse, refuseInvalidTimestamp, requiredJsonBody } from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -73,6 +73,7 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
       .rpc('calculate_token_usd_values', rpcParams).abortSignal(request.signal);
 
     if (error) {
+      refuseInvalidTimestamp('timestamp', error);
       console.error('Supabase RPC error:', error);
       throw error;
     }
@@ -83,20 +84,12 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
     // Return the transformed data
     return json(transformedData, { headers: corsHeaders });
     
-  } catch (error: any) {
+  } catch (error) {
     const invalidParam = invalidParamResponse(error, corsHeaders);
     if (invalidParam) return invalidParam;
     console.error('Error fetching ARC200 token values:', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;
-    
-    // Handle validation errors
-    if (error.message && (error.message.includes('required') || error.message.includes('Invalid'))) {
-      return json({ error: error.message }, { 
-        status: 400,
-        headers: corsHeaders
-      });
-    }
     
     return json({ error: 'Internal server error' }, { 
       status: 500,
@@ -135,6 +128,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
       .rpc('calculate_token_usd_values', rpcParams).abortSignal(request.signal);
 
     if (error) {
+      refuseInvalidTimestamp('timestamp', error);
       console.error('Supabase RPC error:', error);
       throw error;
     }
@@ -145,18 +139,12 @@ export const GET: RequestHandler = async ({ url, request }) => {
     // Return the transformed data
     return json(transformedData, { headers: corsHeaders });
     
-  } catch (error: any) {
+  } catch (error) {
+    const invalidParam = invalidParamResponse(error, corsHeaders);
+    if (invalidParam) return invalidParam;
     console.error('Error fetching ARC200 token values:', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;
-    
-    // Handle validation errors
-    if (error.message && (error.message.includes('required') || error.message.includes('Invalid'))) {
-      return json({ error: error.message }, { 
-        status: 400,
-        headers: corsHeaders
-      });
-    }
     
     return json({ error: 'Internal server error' }, { 
       status: 500,

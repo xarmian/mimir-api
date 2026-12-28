@@ -70,6 +70,22 @@ function parsed(
 	return number;
 }
 
+// The database refuses a number that does not fit its integer type, 32 or 64 bits wide.
+export function requireInRange(name: string, value: number, bits: 32 | 64) {
+	const limit = 2 ** (bits - 1);
+	if (value < -limit || value >= limit) throw new InvalidParamError(`${name} is out of range`);
+}
+
+// Names the parameter when a query failed because its text is not a date. The database reads more
+// forms than Date.parse, such as now, so it decides first.
+export function refuseInvalidTimestamp(name: string, error: { code?: string; message: string }) {
+	// Not a date, a field out of range, an offset out of range. 22023 covers any invalid parameter.
+	const invalid =
+		['22007', '22008', '22009'].includes(error.code ?? '') ||
+		(error.code === '22023' && error.message.startsWith('time zone '));
+	if (invalid) throw new InvalidParamError(`${name} is not a valid timestamp`);
+}
+
 export function invalidParamResponse(error: unknown, headers?: HeadersInit): Response | undefined {
 	if (!(error instanceof InvalidParamError)) return;
 	return json({ error: error.message }, { status: 400, headers });

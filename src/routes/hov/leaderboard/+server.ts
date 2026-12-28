@@ -1,7 +1,13 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
-import { invalidParamResponse, requiredJsonBody } from '$lib/server/params';
+import {
+  InvalidParamError,
+  invalidParamResponse,
+  refuseInvalidTimestamp,
+  requiredJsonBody,
+  requireInRange
+} from '$lib/server/params';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -38,10 +44,11 @@ function prepareRpcParams(params: Record<string, any>): {
   if (params.appId !== undefined && params.appId !== null) {
     rpcParams.p_app_id = parseInt(String(params.appId), 10);
     if (isNaN(rpcParams.p_app_id)) {
-        throw new Error('Invalid appId format. Must be a number.');
+        throw new InvalidParamError('Invalid appId format. Must be a number.');
     }
+    requireInRange('appId', rpcParams.p_app_id, 64);
   } else {
-    throw new Error('appId is required');
+    throw new InvalidParamError('appId is required');
   }
 
   // Handle start timestamp
@@ -49,11 +56,11 @@ function prepareRpcParams(params: Record<string, any>): {
     const startTs = String(params.startTs);
     // Validate ISO timestamp format
     if (isNaN(Date.parse(startTs))) {
-      throw new Error('Invalid startTs format. Must be a valid ISO timestamp.');
+      throw new InvalidParamError('Invalid startTs format. Must be a valid ISO timestamp.');
     }
     rpcParams.p_start_ts = startTs;
   } else {
-    throw new Error('startTs is required');
+    throw new InvalidParamError('startTs is required');
   }
 
   // Handle end timestamp
@@ -61,33 +68,36 @@ function prepareRpcParams(params: Record<string, any>): {
     const endTs = String(params.endTs);
     // Validate ISO timestamp format
     if (isNaN(Date.parse(endTs))) {
-      throw new Error('Invalid endTs format. Must be a valid ISO timestamp.');
+      throw new InvalidParamError('Invalid endTs format. Must be a valid ISO timestamp.');
     }
     rpcParams.p_end_ts = endTs;
   } else {
-    throw new Error('endTs is required');
+    throw new InvalidParamError('endTs is required');
   }
 
   // Optional parameters with defaults handled by the SQL function
   if (params.limit !== undefined && params.limit !== null) {
     rpcParams.p_limit = parseInt(String(params.limit), 10);
     if (isNaN(rpcParams.p_limit) || rpcParams.p_limit <= 0) {
-      throw new Error('Invalid limit format. Must be a positive number.');
+      throw new InvalidParamError('Invalid limit format. Must be a positive number.');
     }
+    requireInRange('limit', rpcParams.p_limit, 32);
   }
 
   if (params.minSpins !== undefined && params.minSpins !== null) {
     rpcParams.p_min_spins = parseInt(String(params.minSpins), 10);
     if (isNaN(rpcParams.p_min_spins) || rpcParams.p_min_spins < 0) {
-      throw new Error('Invalid minSpins format. Must be a non-negative number.');
+      throw new InvalidParamError('Invalid minSpins format. Must be a non-negative number.');
     }
+    requireInRange('minSpins', rpcParams.p_min_spins, 32);
   }
 
   if (params.minVolumeMicro !== undefined && params.minVolumeMicro !== null) {
     rpcParams.p_min_volume_micro = parseInt(String(params.minVolumeMicro), 10);
     if (isNaN(rpcParams.p_min_volume_micro) || rpcParams.p_min_volume_micro < 0) {
-      throw new Error('Invalid minVolumeMicro format. Must be a non-negative number.');
+      throw new InvalidParamError('Invalid minVolumeMicro format. Must be a non-negative number.');
     }
+    requireInRange('minVolumeMicro', rpcParams.p_min_volume_micro, 64);
   }
 
   return rpcParams as { 
@@ -114,26 +124,19 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
         
     if (error) {
       console.error('Supabase RPC error (POST /hov/tournaments):', error);
-      // Check for specific function-raised errors
-      if (error.message.includes('Invalid')) {
-         return json({ error: error.message }, { status: 400, headers: corsHeaders });
-      }
+      refuseInvalidTimestamp('startTs or endTs', error);
       throw error; // Re-throw other Supabase errors
     }
 
     // Return the data directly as the function returns the desired JSON structure
     return json(data, { headers: corsHeaders });
 
-  } catch (error: any) {
+  } catch (error) {
     const invalidParam = invalidParamResponse(error, corsHeaders);
     if (invalidParam) return invalidParam;
     console.error('Error fetching Hov tournament data (POST):', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;
-    // Handle specific validation errors from prepareRpcParams
-     if (error.message.startsWith('Invalid') || error.message.includes('required')) {
-        return json({ error: error.message }, { status: 400, headers: corsHeaders });
-     }
     // Generic internal server error for other cases
     return json({ error: 'Internal server error' }, {
       status: 500,
@@ -163,24 +166,19 @@ export const GET: RequestHandler = async ({ url, request }) => {
 
     if (error) {
       console.error('Supabase RPC error (GET /hov/tournaments):', error);
-       // Check for specific function-raised errors
-      if (error.message.includes('Invalid')) {
-         return json({ error: error.message }, { status: 400, headers: corsHeaders });
-      }
+      refuseInvalidTimestamp('startTs or endTs', error);
       throw error; // Re-throw other Supabase errors
     }
 
     // Return the data directly
     return json(data, { headers: corsHeaders });
 
-  } catch (error: any) {
+  } catch (error) {
+    const invalidParam = invalidParamResponse(error, corsHeaders);
+    if (invalidParam) return invalidParam;
     console.error('Error fetching Hov tournament data (GET):', error);
     const upstreamResponse = upstreamErrorResponse(error, corsHeaders);
     if (upstreamResponse) return upstreamResponse;
-     // Handle specific validation errors from prepareRpcParams
-     if (error.message.startsWith('Invalid') || error.message.includes('required')) {
-        return json({ error: error.message }, { status: 400, headers: corsHeaders });
-     }
     // Generic internal server error
     return json({ error: 'Internal server error' }, {
       status: 500,
