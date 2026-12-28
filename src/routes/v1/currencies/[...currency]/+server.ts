@@ -145,11 +145,29 @@ export const GET: RequestHandler = async (event) => {
     
     const tokenAssetId = 390001; // Assuming this is the ARC200 token ID
 
-    // Get current ARC200 token price in USD from Supabase
-    const { data: currentTokenUsdPrice, error: currentTokenUsdPriceError } = await supabase
+    const timestamp24HoursAgo = new Date(now.getTime() - (24 * 60 * 60 * 1000));
+
+    // None of these requests needs the result of another, so they all start here. They are
+    // awaited one by one below, which keeps the order in which their errors are reported.
+    // A query is only sent once then() is called on it.
+    const currentPriceRequest = supabase
       .rpc('calculate_token_usd_value', {
         p_input_asset_id: tokenAssetId
-      }).abortSignal(event.request.signal);
+      }).abortSignal(event.request.signal).then((result) => result);
+    const pastPriceRequest = supabase
+      .rpc('calculate_token_usd_value', {
+        p_input_asset_id: tokenAssetId,
+        p_timestamp: timestamp24HoursAgo.toISOString()
+      }).abortSignal(event.request.signal).then((result) => result);
+    // usd.json holds all rates relative to USD, so USD itself needs no request
+    const usdRatesRequest = requestedCurrency === 'USD'
+      ? null
+      : fetchCurrencyData('usd', event.request.signal);
+    // An early return below may leave these unawaited; their failure must not go unhandled.
+    void Promise.allSettled([pastPriceRequest, usdRatesRequest]);
+
+    // Get current ARC200 token price in USD from Supabase
+    const { data: currentTokenUsdPrice, error: currentTokenUsdPriceError } = await currentPriceRequest;
 
     if (currentTokenUsdPriceError) {
       console.error('Supabase RPC error (current token USD price):', currentTokenUsdPriceError);
@@ -161,12 +179,7 @@ export const GET: RequestHandler = async (event) => {
     }
     
     // Get ARC200 token price in USD from 24 hours ago from Supabase
-    const timestamp24HoursAgo = new Date(now.getTime() - (24 * 60 * 60 * 1000));
-    const { data: pastTokenUsdPrice, error: pastTokenUsdPriceError } = await supabase
-      .rpc('calculate_token_usd_value', {
-        p_input_asset_id: tokenAssetId,
-        p_timestamp: timestamp24HoursAgo.toISOString()
-      }).abortSignal(event.request.signal);
+    const { data: pastTokenUsdPrice, error: pastTokenUsdPriceError } = await pastPriceRequest;
 
     if (pastTokenUsdPriceError) {
       console.error('Supabase RPC error (past token USD price):', pastTokenUsdPriceError);
@@ -184,9 +197,8 @@ export const GET: RequestHandler = async (event) => {
       ? (currentTokenUsdPrice - pastTokenUsdPrice) / pastTokenUsdPrice
       : null;
 
-    if (requestedCurrency !== 'USD') {
-      // Requested currency is NOT USD, fetch usd.json for all rates relative to USD
-      const apiUsdData = await fetchCurrencyData('usd', event.request.signal);
+    if (usdRatesRequest) {
+      const apiUsdData = await usdRatesRequest;
       const ratesFromUsdBase = apiUsdData.usd; // This is an object like {"eur": 0.93, "jpy": 150, ...}
                                            // where key is target currency, value is how much of target currency 1 USD buys.
 
