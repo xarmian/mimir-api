@@ -2,6 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
 import {
+  accountAddress,
   integer,
   InvalidParamError,
   invalidParamResponse,
@@ -38,12 +39,11 @@ function hasRequiredIdentifier(p: Record<string, unknown>): boolean {
   return nonEmpty(p.accountId) || nonEmpty(p.accountIds) || nonEmpty(p.contractId);
 }
 
-// Names the account field of a refused request that is not text. It is only called once the
-// database has refused: it reads some other values, such as true and 2222, as the address of an
-// account without balances, and that answer stays.
-function refuseNonTextAccounts(p: Record<string, unknown>) {
+// Names accountIds when a refused request has a value in it that is not text. It is only called
+// once the database has refused: it reads some other values, such as true and 2222, as the address
+// of an account without balances, and that answer stays.
+function refuseNonTextAccountIds(p: Record<string, unknown>) {
   const textOrMissing = (v: unknown) => v === undefined || v === null || typeof v === 'string';
-  if (!textOrMissing(p.accountId)) throw new InvalidParamError('accountId must be text');
   if (Array.isArray(p.accountIds) ? !p.accountIds.every(textOrMissing) : !textOrMissing(p.accountIds)) {
     throw new InvalidParamError('accountIds must be comma-separated text or a list of text values');
   }
@@ -61,7 +61,7 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
   try {
     // Get parameters from request body. The RPC accepts accountIds (JSON array
     // or comma-separated string) in addition to the scalar accountId (TASK-281),
-    // and POST forwards the body verbatim, so no per-field mapping is needed.
+    // and POST forwards the body as it is, except that accountId is trimmed.
     const requestParams = await requiredJsonBody(request);
 
     // Refuses an invalid contractId; the body is still forwarded as it is.
@@ -74,14 +74,16 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
       );
     }
 
+    const accountId = accountAddress('accountId', requestParams.accountId);
+
     // Call the RPC function with a single JSON parameter
     const { data, error } = await supabase
       .rpc(BALANCES_RPC, {
-        params: requestParams
+        params: accountId === undefined ? requestParams : { ...requestParams, accountId }
       }).abortSignal(request.signal);
 
     if (error) {
-      if (error.code === 'P0001') refuseNonTextAccounts(requestParams);
+      if (error.code === 'P0001') refuseNonTextAccountIds(requestParams);
       console.error('Supabase RPC error:', error);
       throw error;
     }
@@ -134,6 +136,8 @@ export const GET: RequestHandler = async ({ url, request }) => {
         { status: 400, headers: corsHeaders }
       );
     }
+
+    if (accountId) queryParams.accountId = accountAddress('accountId', accountId);
 
     // Call the RPC function with the params parameter
     const { data, error } = await supabase

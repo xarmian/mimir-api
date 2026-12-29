@@ -2,6 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { supabase, upstreamErrorResponse } from '$lib/server/supabase';
 import {
+  accountAddress,
   integer,
   invalidParamResponse,
   jsonBody,
@@ -44,7 +45,10 @@ export const POST: RequestHandler = async ({ request }: { request: Request }) =>
       requestParams = { ...requestParams, tokenIds: tokenIds.join(',') };
     }
     requireTokenCollection(requestParams);
-    
+
+    const owner = accountAddress('owner', requestParams?.owner);
+    if (owner !== undefined) requestParams = { ...requestParams, owner };
+
     // Call the RPC function with a single JSON parameter
     const { data, error } = await supabase
       .rpc('arc72_get_tokens', {
@@ -95,7 +99,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
     if (contractId) queryParams.contractId = contractId;
     if (creator) queryParams.creator = creator;
     if (tokenId) queryParams.tokenId = tokenId;
-    if (owner) queryParams.owner = owner;
+    if (owner) queryParams.owner = accountAddress('owner', owner);
     if (tokenIds) queryParams.tokenIds = tokenIds;
     if (approved) queryParams.approved = approved;
     if (round) queryParams.round = round;

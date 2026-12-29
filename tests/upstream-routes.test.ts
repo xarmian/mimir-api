@@ -13,7 +13,7 @@ const modules = import.meta.glob<{ GET?: RequestHandler; POST?: RequestHandler }
 );
 const routes = Object.entries(modules).filter(([path]) => !path.includes('/tournament/'));
 const params = {
-	accountId: 'test-address',
+	accountId: 'A'.repeat(58),
 	account_addresses: ['test-address'],
 	last_known_round: 1,
 	appId: 1,
