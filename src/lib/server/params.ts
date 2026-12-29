@@ -56,6 +56,17 @@ export function requireTokenCollection(params: unknown) {
 	}
 }
 
+// Exactly 58 characters from A to Z and 2 to 7 after trimming; the checksum is not checked.
+// Blank text is refused, unlike in the helpers below.
+export function accountAddress(name: string, value: unknown): string | undefined {
+	if (value === undefined || value === null) return undefined;
+	const address = typeof value === 'string' ? value.trim() : '';
+	if (!/^[A-Z2-7]{58}$/.test(address)) {
+		throw new InvalidParamError(`${name} must be a complete account address (58 characters)`);
+	}
+	return address;
+}
+
 // These helpers return undefined for a value that is not supplied or blank. They refuse a
 // malformed value because NaN and Infinity are sent as null, which the database treats as not
 // supplied.

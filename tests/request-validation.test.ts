@@ -25,6 +25,7 @@ vi.mock('$env/static/public', () => ({
 }));
 vi.mock('$env/dynamic/private', () => ({ env: {} }));
 
+const ADDRESS = 'A'.repeat(58);
 const fetchMock = vi.fn<typeof fetch>();
 
 beforeEach(() => {
@@ -89,7 +90,7 @@ describe('numeric query parameters', () => {
 			GET: balances.GET,
 			wholeNumber: ['contractId'],
 			integer: ['verified', 'limit'],
-			identifiers: { accountId: 'test-address' }
+			identifiers: { accountId: ADDRESS }
 		},
 		{
 			route: 'arc200/transfers',
@@ -257,10 +258,7 @@ describe('/arc200/balances contractId', () => {
 	);
 
 	it('GET refuses an invalid value when accountId is present', async () => {
-		await expectRefused(
-			await get(balances.GET, { contractId: 'x', accountId: 'test-address' }),
-			invalid
-		);
+		await expectRefused(await get(balances.GET, { contractId: 'x', accountId: ADDRESS }), invalid);
 	});
 
 	it.each([
@@ -274,9 +272,9 @@ describe('/arc200/balances contractId', () => {
 	});
 
 	it.each(['', '  '])('GET treats a blank value "%s" as not supplied', async (contractId) => {
-		const response = await get(balances.GET, { contractId, accountId: 'test-address' });
+		const response = await get(balances.GET, { contractId, accountId: ADDRESS });
 		expect(response.status).toBe(200);
-		expect(sentBody()).toEqual({ params: { accountId: 'test-address' } });
+		expect(sentBody()).toEqual({ params: { accountId: ADDRESS } });
 	});
 
 	it.each([{}, { contractId: '' }, { symbol: 'UNIT' }])(
@@ -295,7 +293,7 @@ describe('/arc200/balances contractId', () => {
 
 	it('POST refuses an invalid value when accountId is present', async () => {
 		await expectRefused(
-			await post(balances.POST, { contractId: 'x', accountId: 'test-address' }),
+			await post(balances.POST, { contractId: 'x', accountId: ADDRESS }),
 			invalid
 		);
 	});
@@ -303,8 +301,8 @@ describe('/arc200/balances contractId', () => {
 	it.each([
 		{ contractId: 390001 },
 		{ contractId: '390001' },
-		{ contractId: null, accountId: 'test-address' },
-		{ contractId: '', accountIds: ['test-address'], limit: 5 }
+		{ contractId: null, accountId: ADDRESS },
+		{ contractId: '', accountIds: [ADDRESS], limit: 5 }
 	])('POST forwards %j verbatim', async (body) => {
 		const response = await post(balances.POST, body);
 		expect(response.status).toBe(200);
@@ -495,15 +493,35 @@ it('nft tokens send a list of IDs that name their collection as text', async () 
 it('balances of an empty account list', async () => {
 	await get(balances.GET, { contractId: '5', accountIds: '' });
 	expect(sentBody()).toEqual({ params: { contractId: 5, accountIds: '' } });
-	await get(balances.GET, { contractId: '5', accountIds: '', accountId: 'test-address' });
-	expect(sentBody(1)).toEqual({ params: { contractId: 5, accountId: 'test-address' } });
+	await get(balances.GET, { contractId: '5', accountIds: '', accountId: ADDRESS });
+	expect(sentBody(1)).toEqual({ params: { contractId: 5, accountId: ADDRESS } });
 });
+
+async function expectCompleteAddress(route: typeof balances, name: string) {
+	const error = `${name} must be a complete account address (58 characters)`;
+	for (const value of [ADDRESS.slice(1), 'true', ' ']) {
+		await expectRefused(await get(route.GET, { contractId: '5', [name]: value }), error);
+	}
+	for (const value of [ADDRESS.slice(1), true, '', ' ']) {
+		await expectRefused(await post(route.POST, { contractId: 5, [name]: value }), error);
+	}
+	for (const response of [
+		await get(route.GET, { [name]: ` ${ADDRESS} ` }),
+		await post(route.POST, { [name]: ` ${ADDRESS} ` })
+	]) {
+		expect(response.status).toBe(200);
+	}
+	for (const call of [0, 1]) expect(sentBody(call)).toEqual({ params: { [name]: ADDRESS } });
+}
+
+it('balances take only a complete accountId', () => expectCompleteAddress(balances, 'accountId'));
+
+it('nft tokens take only a complete owner', () => expectCompleteAddress(tokens, 'owner'));
 
 describe('/arc200/balances, when the database refuses the accounts', () => {
 	const refused = { message: 'Invalid Algorand address format: 5', code: 'P0001' };
 
 	it.each([
-		[{ accountId: 5 }, 'accountId must be text'],
 		[{ accountIds: false }, 'accountIds must be comma-separated text or a list of text values'],
 		[{ accountIds: ['A', 5] }, 'accountIds must be comma-separated text or a list of text values']
 	])('POST names the field that is not text in %j', async (body, error) => {
@@ -511,10 +529,6 @@ describe('/arc200/balances, when the database refuses the accounts', () => {
 		const response = await post(balances.POST, body);
 		expect(response.status).toBe(400);
 		expect(await response.json()).toEqual({ error });
-	});
-
-	it('POST keeps the answer the database gives for a value that is not text', async () => {
-		expect((await post(balances.POST, { accountId: true })).status).toBe(200);
 	});
 });
 
